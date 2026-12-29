@@ -763,12 +763,12 @@ gtk_scrolled_window_set_policy (
 
 gtk_scrolled_window_set_min_content_height (
   GTK_SCROLLED_WINDOW(scrolled_window),
-  500
+  200
 );
 
 gtk_scrolled_window_set_min_content_width (
   GTK_SCROLLED_WINDOW(scrolled_window),
-  900
+  400
 );
 
 /* the table uses all the remaining width; if it is too narrow, it can be scrolled */

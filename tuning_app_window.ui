@@ -3,9 +3,10 @@
   <template class="TuningAppWindow" parent="GtkWindow">
     <property name="title" translatable="yes">Tuning App Window</property>
     <property name="resizable">1</property>
-    <property name="modal">1</property>
-     <property name="default-width">1200</property>
-    <property name="default-height">1200</property>
+    <!--<property name="modal">1</property>-->
+    <property name="maximized">1</property>
+     <property name="default-width">1400</property>
+    <property name="default-height">800</property>
     
       <child type ="titlebar">
           <object class="GtkHeaderBar" id="tuning_app_file_header">
