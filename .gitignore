@@ -1,2 +1,6 @@
 *.o
 /tuning_app
+
+tuning_app.out
+ObjectFiles.txt
+*.o
