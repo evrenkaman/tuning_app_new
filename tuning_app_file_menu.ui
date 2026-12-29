@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <menu id="tuning_app_file_menu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_New Tuning</attribute>
+        <attribute name="action">app.create_new_tuning</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Open Tuning</attribute>
+        <attribute name="action">app.open_tuning</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Save Tuning</attribute>
+        <attribute name="action">app.save_tuning</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Save _As _Tuning</attribute>
+        <attribute name="action">app.save_as_tuning</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Quit</attribute>
+        <attribute name="action">app.quit</attribute>
+      </item>
+    </section>
+  </menu>
+</interface>
+

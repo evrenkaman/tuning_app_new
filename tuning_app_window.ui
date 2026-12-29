@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template class="TuningAppWindow" parent="GtkWindow">
+    <property name="title" translatable="yes">Tuning App Window</property>
+    <property name="resizable">1</property>
+    <property name="modal">1</property>
+     <property name="default-width">1200</property>
+    <property name="default-height">1200</property>
+    
+      <child type ="titlebar">
+          <object class="GtkHeaderBar" id="tuning_app_file_header">
+            <property name="visible">True</property>
+            <child type="start">
+          <object class="GtkMenuButton" id="tuning_app_file_menu">
+            <property name="label">File</property>
+            <property name="direction">none</property>
+          </object>
+        </child>
+     </object>
+        </child>
+   
+    <child>
+    <object class ="GtkGrid" id="tuning_app_window_grid">
+    <property name="visible">True</property>
+     <property name="row-spacing">5</property>
+      
+    <child>
+      <object class="GtkBox" id="tuning_app_window_create_button_content_box">
+        <property name="orientation">vertical</property>
+        <property name="visible">1</property>
+        <property name="spacing">5</property>
+        <property name="homogeneous">1</property>
+         <layout>
+    <property name="column">0</property>
+    <property name="row">0</property>
+    </layout> 
+
+     <child>
+    <object class ="GtkGrid" id="tuning_app_window_create_tuning_button_grid">
+    <property name="visible">True</property>
+    <property name="row-spacing">5</property>       
+      
+             <child>
+              <object class="GtkButton" id="tuning_app_window_create_new_tuning_button">
+                <property name="label">Create New Tuning</property>
+               <layout>
+    <property name="column">0</property>
+    <property name="row">0</property>
+    </layout> 
+            </object>
+            </child>
+
+
+     
+    </object>
+    </child> 
+    
+   </object>
+    </child>
+    
+    
+   <child>
+      <object class="GtkBox" id="tuning_app_window_stack_sidebar_grid_content_box">
+        <property name="orientation">vertical</property>
+      <layout>
+    <property name="column">0</property>
+    <property name="row">1</property>
+    </layout>
+    
+    
+    <child>
+    <object class ="GtkGrid" id="tuning_app_window_stack_grid">
+    <property name="visible">True</property>
+    
+    <property name="row-spacing">5</property>
+    <property name="column-spacing">5</property>
+    <property name="row-homogeneous">0</property>
+    <property name="column-homogeneous">0</property> 
+    <!--   <child>
+    <object class="GtkStackSidebar" id="tuning_app_window_stack_sidebar">
+     <property name="visible">True</property>
+     <layout>
+    <property name="column">0</property>
+    <property name="row">1</property>
+    </layout>
+    </object>
+    </child> -->
+
+   <child>
+    <object class="GtkStackSwitcher" id="tuning_app_window_stack_switcher">
+     <property name="visible">True</property>
+     <layout>
+    <property name="column">0</property>
+    <property name="row">0</property>
+    </layout>
+    </object>
+    </child>
+
+
+  	  <child>
+ 	   <object class="GtkStack" id="tuning_app_window_stack">
+     	<property name="visible">True</property>
+    	<layout>
+    	<property name="column">0</property>
+    	<property name="row">1</property>
+    	</layout> 
+   
+    	</object>
+    	</child> 
+
+    
+    </object>
+    </child>
+    
+    
+    
+  </object>
+    </child>   
+ 
+
+<!--<child>
+      <object class="GtkBox" id="tuning_app_window_save_cancel_tuning_button_content_box">
+        <property name="orientation">horizontal</property>
+        <property name="visible">1</property>
+        <property name="spacing">20</property>
+        <property name="homogeneous">1</property>
+         <layout>
+    <property name="column">0</property>
+    <property name="row">2</property>
+    </layout> 
+
+       
+      
+            <child>
+              <object class="GtkButton" id="tuning_app_window_save_tuning_button">
+                <property name="label">Save Tuning</property>
+               <layout>
+    <property name="column">0</property>
+    <property name="row">0</property>
+    </layout> 
+            </object>
+            </child>
+
+   <child>
+              <object class="GtkButton" id="tuning_app_window_cancel_tuning_button">
+                <property name="label">Cancel Tuning</property>
+               <layout>
+    <property name="column">1</property>
+    <property name="row">0</property>
+    </layout> 
+            </object>
+            </child>
+
+
+     
+    
+   </object>
+    </child> -->
+    
+
+
+           
+   </object>
+    </child>    
+    
+    
+        
+    
+     </template>
+</interface>
+

@@ -1,0 +1,12 @@
+{
+  "tuning-name" : ["Tuning-1", "Tuning-2"],
+  "interface-is-active" :1,
+  "number-of-tuning" : 2,
+  "fundamental-frequency" : [200, 261.6],
+  "generative-interval" : [1.5, 1.25],
+  "number-of-main-intervals" : [7, 7],
+  "number-of-extended-intervals" : [0, 0],
+  "total-cent" : [1200, 1200],
+  "interval-size-convention-upper-limit" : [2, 2],
+  "interval-size-convention-lower-limit" : [1, 1]
+}

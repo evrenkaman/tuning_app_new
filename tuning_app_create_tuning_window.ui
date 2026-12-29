@@ -1,0 +1,382 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template class="TuningAppCreateTuningWindow" parent="GtkWindow">
+    <property name="title" translatable="yes">Create New Tuning Window</property>
+    <property name="resizable">1</property>
+    <property name="modal">1</property>
+     <property name="default-width">1000</property>
+    <property name="default-height">600</property>
+   
+   
+    <child>
+    <object class ="GtkGrid" id="tuning_app_create_tuning_window_grid">
+    <property name="visible">True</property>
+     <property name="row-spacing">5</property>
+       <child>
+      <object class="GtkBox" id="tuning_app_create_tuning_window_tuning_content_box">
+        <property name="orientation">vertical</property>
+        <property name="visible">1</property>
+        <property name="spacing">5</property>
+        <property name="homogeneous">1</property>
+         <layout>
+    <property name="column">0</property>
+    <property name="row">0</property>
+    </layout> 
+   
+          <child>
+    <object class ="GtkGrid" id="tuning_app_create_tuning_window_tuning_content_grid">
+    <property name="visible">True</property>
+    <property name="row-spacing">5</property>       
+      
+           <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_name_label" >
+            <property name="label">Name of Tuning:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">0</property>
+            </layout>
+            </object>
+            </child>
+
+            <child>
+            <object class="GtkEntry" id="tuning_app_create_tuning_window_name_entry" >
+            <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">1</property>
+            <property name="row">0</property>
+            </layout>
+            </object>
+            </child>
+
+
+             <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_fundamental_frequency_label" >
+            <property name="label">Fundamental Frequency:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">1</property>
+            </layout>
+            </object>
+            </child>
+
+            <child>
+            <object class="GtkEntry" id="tuning_app_create_tuning_window_fundamental_frequency_entry" >
+            <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">1</property>
+            <property name="row">1</property>
+            </layout>
+            </object>
+            </child>
+
+              
+
+             <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_generative_interval_label" >
+            <property name="label">Generative Interval:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">2</property>
+            </layout>
+            </object>
+            </child>
+
+            <child>
+            <object class="GtkEntry" id="tuning_app_create_tuning_window_generative_interval_entry" >
+            <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">1</property>
+            <property name="row">2</property>
+            </layout>
+            </object>
+            </child>
+
+
+            <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_number_of_main_intervals_label" >
+            <property name="label">Number Of Main Intervals:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">3</property>
+            </layout>
+            </object>
+            </child>
+
+            <child>
+            <object class="GtkEntry" id="tuning_app_create_tuning_window_number_of_main_intervals_entry" >
+            <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">1</property>
+            <property name="row">3</property>
+            </layout>
+            </object>
+            </child>
+
+
+              <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_number_of_extended_intervals_label" >
+            <property name="label">Number Of External Intervals:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">4</property>
+            </layout>
+            </object>
+            </child>
+
+            <child>
+            <object class="GtkEntry" id="tuning_app_create_tuning_window_number_of_extended_intervals_entry" >
+            <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">1</property>
+            <property name="row">4</property>
+            </layout>
+            </object>
+            </child>
+
+
+            <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_total_cent_in_octave_label" >
+            <property name="label">Total Cent In Octave:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">5</property>
+            </layout>
+            </object>
+            </child>
+
+            <child>
+            <object class="GtkEntry" id="tuning_app_create_tuning_window_total_cent_in_octave_entry" >
+            <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">1</property>
+            <property name="row">5</property>
+            </layout>
+            </object>
+            </child> 
+
+
+             <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_interval_size_convention_actication_label" >
+            <property name="label">Enable Interval Size Convention:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">6</property>
+            </layout>
+            </object>
+            </child>
+
+            <child>
+          <object class="GtkCheckButton" id="tuning_app_create_tuning_window_interval_size_convention_actication_enable_check">
+            <property name="active">false</property>
+            <layout>
+            <property name="column">1</property>
+            <property name="row">6</property>
+            </layout>
+             </object>
+        </child>
+
+             <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_interval_size_convention_min_entry_label" >
+            <property name="label">Interval Size Convention Minimum Value:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">7</property>
+            </layout>
+            </object>
+            </child>
+
+
+       <child>
+  <object class="GtkSpinButton" id="tuning_app_create_tuning_window_interval_size_convention_min_spin">
+     <property name="sensitive">false</property>
+    <property name="digits">2</property>
+    <property name="numeric">true</property>
+    <property name="adjustment">
+             <object class="GtkAdjustment" id="tuning_app_create_tuning_window_interval_size_convention_min_adjustment">
+    <property name="lower">0</property>
+    <property name="upper">100</property>
+    <property name="value">1</property>
+    <property name="step-increment">0.5</property>
+    <property name="page-increment">10</property>
+    <property name="page-size">0</property>   <!-- must be 0, see below -->
+      
+  </object>
+    </property>
+          <layout>
+            <property name="column">1</property>
+            <property name="row">7</property>
+            </layout>
+  </object>
+</child>
+
+
+               <child>
+            <object class="GtkLabel" id="tuning_app_create_tuning_window_interval_size_convention_max_entry_label" >
+            <property name="label">Interval Size Convention Maximum Value:  </property>
+            <property name="use-underline">1</property>
+            <property name="xalign">1</property>
+ 	    <attributes>
+            <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+            <layout>
+            <property name="column">0</property>
+            <property name="row">8</property>
+            </layout>
+            </object>
+            </child>
+
+
+
+     <child>
+  <object class="GtkSpinButton" id="tuning_app_create_tuning_window_interval_size_convention_max_spin">
+     <property name="sensitive">false</property>
+    <property name="digits">2</property>
+    <property name="numeric">true</property>
+    <property name="adjustment">
+            <object class="GtkAdjustment" id="tuning_app_create_tuning_window_interval_size_convention_max_adjustment">
+    <property name="lower">0</property>
+    <property name="upper">100</property>
+    <property name="value">2</property>
+    <property name="step-increment">0.5</property>
+    <property name="page-increment">10</property>
+    <property name="page-size">0</property>   <!-- must be 0, see below -->
+     
+  </object>
+    </property>
+                <layout>
+            <property name="column">1</property>
+            <property name="row">8</property>
+            </layout>
+  </object>
+</child>
+
+
+
+
+
+       <child>
+      
+
+ </child>
+
+           
+
+
+            </object>
+            </child>
+
+
+
+
+
+    </object>
+    </child> 
+
+   
+      <child>
+      <object class="GtkBox" id="tuning_app_create_tuning_window_create_cancel_tuning_window_button_content_box">
+        <property name="orientation">horizontal</property>
+        <property name="visible">1</property>
+        <property name="spacing">20</property>
+        <property name="homogeneous">1</property>
+         <layout>
+    <property name="column">0</property>
+    <property name="row">1</property>
+    </layout> 
+
+       
+      
+             <child>
+              <object class="GtkButton" id="tuning_app_create_tuning_window_create_tuning_button">
+                <property name="label">Create Tuning</property>
+               <layout>
+    <property name="column">0</property>
+    <property name="row">0</property>
+    </layout> 
+            </object>
+            </child>
+
+   <child>
+              <object class="GtkButton" id="tuning_app_create_tuning_window_cancel_tuning_button">
+                <property name="label">Cancel Tuning</property>
+               <layout>
+    <property name="column">1</property>
+    <property name="row">0</property>
+    </layout> 
+            </object>
+            </child>
+
+
+     
+    
+   </object>
+    </child>
+
+
+    
+   </object>
+    </child>
+    
+    
+  
+            
+ 
+    
+    
+        
+    
+     </template>
+</interface>
+

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/home/evrencan/tuning_app">
+    <file preprocess="xml-stripblanks">tuning_app_window.ui</file>
+    <file preprocess="xml-stripblanks">tuning_app_file_menu.ui</file>
+    <file preprocess="xml-stripblanks">tuning_app_create_tuning_window.ui</file>
+  </gresource>
+</gresources>
+

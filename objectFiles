@@ -1,0 +1,292 @@
+Alpha Vantage Api Key ORJU96IACQGP3MI7
+wine /home/evrencan/QucsStudio/bin/qucs.exe
+
+gsettings set org.gnome.gedit.preferences.editor ensure-trailing-newline false
+dconf-editor
+
+pdftk /home/evrencan/Downloads/TechnicalBooks/ProbabilityStatisticsForEngineersScientists.pdf cat 409-812 output /home/evrencan/ProbabilityStatisticsForEngineersScientists_pdftk.pdf
+
+gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/ebook -dNOPAUSE -dQUIET -dBATCH -sOutputFile=/home/evrencan/ProbabilityStatisticsForEngineersScientists409_812.pdf /home/evrencan/ProbabilityStatisticsForEngineersScientists_pdftk.pdf
+
+
+gcc $(pkg-config --cflags gtk4) -o gtk1 gtk1.c $(pkg-config --libs gtk4)
+
+
+
+./main.out "[1,1]" "[/home/evrencan/machine_learning/xor_data.txt]" 2 "[0,1,0,0,0,1,0,0,0]" "[2]" "[-1.0,-1.0]" "[sigmoid:1.0,sigmoid:1.0,leastsquares:0.001]" 0.2 0.9 "[100,0,0]" "[total_epoch_number:1,min_early_stop_epoch_number:2,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+
+./threshold /var/www/istanbulmusikisi_org/public/uploads/images/61193770-2406463716065209-8408763903563005952-o-5f3b269157414.jpeg
+
+gcc myjpeg.o rgb_to_grayscale.o gray_grayscale_sobel_filter.o histogram_oriented_gradients.o threshold.o -o image_combine.o -ljpeg -lm -o threshold 
+
+gcc -c threshold.c -o threshold.o -lm
+
+gcc -c rgb_to_grayscale.c -o rgb_to_grayscale.o -lm
+
+gcc -c myjpeg.c -o myjpeg.o
+
+gcc -c gray_grayscale_sobel_filter.c  -o gray_grayscale_sobel_filter.o -lm
+
+gcc -c histogram_oriented_gradients.c  -o histogram_oriented_gradients.o -lm
+
+gcc -c image_combine.c  -o image_combine.o -lm
+
+
+
+./perceptron /home/evrencan/istanbulmusikisi_org/perceptron_data.txt
+gcc perceptron.o -lm -o perceptron
+gcc -c perceptron.c -o perceptron.o -lm
+
+
+gcc -c perceptron.c -o perceptron.o
+gcc -c multilayer_perceptron.c -o multilayer_perceptron.o
+gcc -c multilayer_perceptron.c -lm -o multilayer_perceptron.o
+gcc -c training_activation_functions.c -lm -o training_activation_functions.o
+gcc -c validation_activation_functions.c -lm -o validation_activation_functions.o
+gcc -c test_activation_functions.c -lm -o test_activation_functions.o
+gcc -c backpropagation_functions.c -lm -o backpropagation_functions.o
+gcc -c input_data_preprocessor.c -o input_data_preprocessor.o -lm
+gcc -c weight_data_generator.c -o weight_data_generator.o -lm
+gcc -c random_permutation_generator.c -lm -o random_permutation_generator.o
+gcc -c mt19937ar.c -o mt19937ar.o
+gcc -c main.c -o main.o
+gcc -c machine_learning.c -o machine_learning.o
+gcc -c input_parameters_setters.c -o input_parameters_setters.o -lm
+
+
+git status                                # already a git folder? then skip "git init"
+git init
+printf '*.o\n/tuning_app\n' > .gitignore  # skip compiled files
+git add .
+git status                                # check that only your source files are listed
+git commit -m "Working version before live update"
+git tag before-live-update
+
+
+
+gcc -c `pkg-config --cflags --libs glib-2.0 gio-2.0` double_two_pointer_object.c -o double_two_pointer_object.o `pkg-config --libs glib-2.0 gio-2.0`
+
+gcc -c `pkg-config --cflags --libs glib-2.0 gio-2.0` tuning_object.c -o tuning_object.o `pkg-config --libs glib-2.0 gio-2.0`
+
+gcc -c json.c -o json.o 
+
+gcc -c `pkg-config --cflags --libs glib-2.0 gio-2.0` tuning_config.c -o tuning_config.o `pkg-config --libs glib-2.0 gio-2.0`
+
+
+
+glib-compile-resources tuning_app.gresource.xml --target=tuning_app_resources.c --generate-source
+
+gcc -c `pkg-config --cflags gtk4` tuning_app_resources.c -o tuning_app_resources.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` tuning_app_main.c -o tuning_app_main.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` tuning_app_main.c -o tuning_app_main.o `pkg-config --libs glib-2.0 gio-2.0`
+
+gcc -c `pkg-config --cflags gtk4` tuning_app.c -o tuning_app.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` tuning_app_win.c -o tuning_app_win.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` tuning_app_create_tuning_window.c -o tuning_app_create_tuning_window.o `pkg-config --libs gtk4`
+
+
+gcc `pkg-config --cflags --libs glib-2.0 gio-2.0` tuning_object.o json.o tuning_app_main.o tuning_app.o  tuning_app_win.o tuning_app_create_tuning_window.o tuning_app_resources.o -lm -o tuning_app.out `pkg-config --libs glib-2.0 gio-2.0`
+
+
+gcc tuning_object.o json.o tuning_app_main.o tuning_app.o  tuning_app_win.o tuning_app_create_tuning_window.o tuning_app_resources.o -lm -o tuning_app.out `pkg-config --libs gtk4` -lm
+
+
+./tuning_app.out interface=1 number_of_tuning_object=1 \{\"fundemental-frequency\":\"200\",\"generative-interval\":\"3/2\",\"number-of-main-intervals\":\"7\",\"number-of-extended-intervals\":\"0\",\"total-cent-in-octave\":\"1200\",\"interval-size-convention\":\"2\"\}
+
+
+./tuning_app.out interface=0 number_of_tuning_object=1 \{\"fundemental-frequency\":\"200\",\"generative-interval\":\"1.5\",\"number-of-main-intervals\":\"7\",\"interval-size-convention-upper-limit\":\"3\"}
+
+
+./tuning_app.out interface=0 number_of_tuning_object=1 \{\"fundemental-frequency\":\"200\",\"generative-interval\":\"1.5\",\"number-of-main-intervals\":\"7\",\"interval-size-convention-upper-limit\":\"3\",\"interval-size-convention-lower-limit\":\"0.6\"}
+
+
+
+gcc -c `pkg-config --cflags --libs glib-2.0` investment_app.c -o investment_app.o `pkg-config --libs glib-2.0`
+gcc -c `pkg-config --cflags --libs glib-2.0 gio-2.0` investment_app.c -o investment_app.o `pkg-config --libs glib-2.0 gio-2.0`
+gcc -c `pkg-config --cflags glib-2.0`  investment_app.c -o investment_app.o 
+
+
+
+gcc -c `pkg-config --cflags gtk4` investment_app_main.c -o investment_app_main.o `pkg-config --libs gtk4`
+gcc -c `pkg-config --cflags --libs glib-2.0` investment_app_main.c -o investment_app_main.o `pkg-config --libs glib-2.0`
+gcc -c `pkg-config --cflags --libs glib-2.0 gio-2.0` investment_app_main.c -o investment_app_main.o `pkg-config --libs glib-2.0 gio-2.0`
+
+
+gcc -c `pkg-config --cflags --libs glib-2.0 gio-2.0` option_element.c -o option_element.o `pkg-config --libs glib-2.0 gio-2.0`
+gcc -c `pkg-config --cflags --libs glib-2.0 gio-2.0` trade_republic_object.c -o trade_republic_object.o `pkg-config --libs glib-2.0 gio-2.0`
+gcc -c `pkg-config --cflags gtk4` investment_app_main.c -o investment_app_main.o `pkg-config --libs glib-2.0 gio-2.0`
+gcc `pkg-config --cflags --libs glib-2.0 gio-2.0` option_element.o investment_app_main.o -lm -o investment_app.out `pkg-config --libs glib-2.0 gio-2.0`
+gcc `pkg-config --cflags --libs glib-2.0 gio-2.0` option_element.o trade_republic_object.o investment_app_main.o json.o /home/evrencan/bld/sqlite3.o -lm -lpthread -ldl -L/usr/lib/x86_64-linux-gnu -lcurl -o investment_app.out `pkg-config --libs glib-2.0 gio-2.0`
+
+./investment_app.out \{\"db-name\":\"/home/evrencan/investment_app/tr_database\",\"tr-url\":\"https://api.traderepublic.com\",\"tr-reset-uri\":\"/api/v1/auth/account/reset/device\",\"tr-login-uri\":\"/api/v1/auth/login\",\"tr-web-socket-url\":\"wss://api.traderepublic.com\",\"tr-public-key-base64-encoded\":\"/home/evrencan/.ssh/traderepublic.pub\",\"phone-number\":\"+4915772192900\",\"pin-number\":\"8088\"\}
+
+
+
+gcc investment_app_main.o investment_app.o `pkg-config --cflags gtk4` -lm -o investment_app.out
+gcc `pkg-config --cflags --libs glib-2.0` investment_app_main.o investment_app.o  -lm -o investment_app.out `pkg-config --libs glib-2.0`
+gcc `pkg-config --cflags --libs glib-2.0` investment_app_main.o investment_app.o -lm -o investment_app.out `pkg-config --libs glib-2.0`
+gcc `pkg-config --cflags --libs glib-2.0 gio-2.0` investment_app_main.o investment_app.o -lm -o investment_app.out `pkg-config --libs glib-2.0 gio-2.0`
+
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_main.c -o machine_learning_app_main.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_resources.c -o machine_learning_app_resources.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app.c -o machine_learning_app.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_input_menu.c -o machine_learning_app_input_menu.o `pkg-config --libs gtk4`
+
+glib-compile-resources machine_learning_app.gresource.xml --target=machine_learning_app_resources.c --generate-source
+
+
+./machine_learning_gui.out machine_learning_app_win.c machine_learning_app.c
+
+./machine_learning_app.out machine_learning_app_win.c machine_learning_app.c
+
+gcc -c `pkg-config --cflags gtk+-3.0` machine_learning_app_prefs.c -o machine_learning_app_prefs.o `pkg-config --libs gtk+-3.0`
+
+gcc -c `pkg-config --cflags gtk+-3.0` machine_learning_gui.c -o machine_learning_gui.o `pkg-config --libs gtk+-3.0`
+
+gcc -c `pkg-config --cflags gtk+-3.0` machine_learning_gui_resources.c -o machine_learning_gui_resources.o `pkg-config --libs gtk+-3.0`
+
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_create_new_multilayer_neural_network_window.c -o machine_learning_app_create_new_multilayer_neural_network_window.o `pkg-config --libs gtk4`
+
+gcc `pkg-config --cflags gtk4` -DGDK_VERSION_MIN_REQUIRED=GDK_VERSION_4_2 -c machine_learning_app_create_new_session_window.c -o machine_learning_app_create_new_session_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` gtklistlistmodel.c -o gtklistlistmodel.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_create_new_session_window.c -o machine_learning_app_create_new_session_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_set_training_parameters_window.c -o machine_learning_app_set_training_parameters_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_generate_weight_parameters_window.c -o machine_learning_app_generate_weight_parameters_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags glib-2.0` machine_learning_app_training_parameters_setters.c -o machine_learning_app_training_parameters_setters.o `pkg-config --libs glib-2.0`
+
+gcc -c `pkg-config --cflags glib-2.0` machine_learning_app_layer_properties.c -o machine_learning_app_layer_properties.o `pkg-config --libs glib-2.0`
+
+gcc -c `pkg-config --cflags glib-2.0` machine_learning_app_input_output_data.c -o machine_learning_app_input_output_data.o `pkg-config --libs glib-2.0` -lm
+
+gcc -c `pkg-config --cflags glib-2.0` machine_learning_app_input_parameters_setters.c -o machine_learning_app_input_parameters_setters.o `pkg-config --libs glib-2.0`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_upload_input_file_window.c -o machine_learning_app_upload_input_file_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_upload_target_file_window.c -o machine_learning_app_upload_target_file_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_upload_file_window.c -o machine_learning_app_upload_file_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_edit_input_label_window.c -o machine_learning_app_edit_input_label_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_set_session_parameters_window.c -o machine_learning_app_set_session_parameters_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_edit_input_names_window.c -o machine_learning_app_edit_input_names_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_update_target_label_window.c -o machine_learning_app_update_target_label_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_edit_target_labels_window.c -o machine_learning_app_edit_target_labels_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_edit_input_data_window.c -o machine_learning_app_edit_input_data_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_edit_target_data_window.c -o machine_learning_app_edit_target_data_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_create_new_input_window.c -o machine_learning_app_create_new_input_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_edit_hidden_layer_window.c -o machine_learning_app_edit_hidden_layer_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_open_session_window.c -o machine_learning_app_open_session_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_save_session_window.c -o machine_learning_app_save_session_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_save_as_session_window.c -o machine_learning_app_save_as_session_window.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_input_menu.c -o machine_learning_app_input_menu.o `pkg-config --libs gtk4`
+
+gcc -c `pkg-config --cflags gtk4` machine_learning_app_win.c -o machine_learning_app_win.o `pkg-config --libs gtk4`
+
+gcc -c machine_learning_app_random_permutation_generator.c -lm -o machine_learning_app_random_permutation_generator.o
+
+gcc -c mt19937ar.c -o mt19937ar.o
+
+gcc machine_learning_app_main.o machine_learning_app.o machine_learning_app_win.o machine_learning_app_input_win.o machine_learning_app_create_new_session_window.o machine_learning_app_upload_input_file_window.o machine_learning_app_upload_target_file_window.o machine_learning_app_input_parameters_setters.o machine_learning_app_input_output_data.o machine_learning_app_layer_properties.o machine_learning_app_training_parameters_setters.o machine_learning_app_edit_hidden_layer_window.o machine_learning_app_edit_input_names_window.o machine_learning_app_edit_target_labels_window.o machine_learning_app_update_target_label_window.o machine_learning_app_edit_input_data_window.o machine_learning_app_edit_target_data_window.o machine_learning_app_create_new_input_window.o machine_learning_app_edit_input_label_window.o machine_learning_app_open_session_window.o machine_learning_app_save_session_window.o machine_learning_app_save_as_session_window.o machine_learning_app_create_new_multilayer_neural_network_window.o machine_learning_app_set_training_parameters_window.o machine_learning_app_generate_weight_parameters_window.o machine_learning_app_input_menu.o machine_learning_app_resources.o machine_learning_app_random_permutation_generator.o mt19937ar.o `pkg-config --libs gtk4` -lm -o machine_learning_app.out
+
+gcc -c `pkg-config --cflags gtk+-3.0` machine_learning_app_win.c -o machine_learning_app_win.o `pkg-config --libs gtk+-3.0`
+
+
+
+sudo glib-compile-schemas /home/evrencan/machine_learning_gui/
+
+glib-compile-resources machine_learning_app.gresource.xml --target=machine_learning_gui_resources.c --generate-source
+
+
+gcc machine_learning.o input_parameters_setters.o input_data_preprocessor.o mt19937ar.o weight_data_generator.o random_permutation_generator.o training_activation_functions.o validation_activation_functions.o test_activation_functions.o backpropagation_functions.o multilayer_perceptron.o -lm -o machine_learning.out
+
+gcc machine_learning.o input_parameters_setters.o input_data_preprocessor.o mt19937ar.o weight_data_generator.o random_permutation_generator.o training_activation_functions.o validation_activation_functions.o test_activation_functions.o backpropagation_functions.o multilayer_perceptron.o -lm `pkg-config --libs gtk+-3.0` -o machine_learning.out
+
+
+gcc main.o input_parameters_setters.o input_data_preprocessor.o mt19937ar.o weight_data_generator.o random_permutation_generator.o activation_functions.o backpropagation_functions.o multilayer_perceptron.o -lm -o main.out
+
+./machine_learning.out "[numeric:1:age;category:8:Private,Self-emp-not-inc,Self-emp-inc,Federal-gov,Local-gov,State-gov,Without-pay,Never-worked;numeric:1:finalwgt;category:16:Bachelors,Some-college,11th,HS-grad,Prof-school,Assoc-acdm,Assoc-voc,9th,7th-8th,12th,Masters,1st-4th,10th,Doctorate,5th-6th,Preschool;numeric:1:education-num;category:7:Married-civ-spouse,Divorced,Never-married,Separated,Widowed,Married-spouse-absent,Married-AF-spouse;category:14:Tech-support,Craft-repair,Other-service,Sales,Exec-managerial,Prof-specialty, Handlers-cleaners,Machine-op-inspct,Adm-clerical,Farming-fishing,Transport-moving,Priv-house-serv,Protective-serv,Armed-Forces;category:6:Wife,Own-child,Husband,Not-in-family,Other-relative,Unmarried;category:5:White,Asian-Pac-Islander,Amer-Indian-Eskimo,Other,Black;category:2:Female,Male;numeric:1:capital-gain;numeric:1:capital-loss;numeric:1:hours-per-week;category:41:United-States,Cambodia,England,Puerto-Rico,Canada,Germany,Outlying-US(Guam-USVI-etc),India,Japan,Greece,South,China,Cuba,Iran,Honduras,Philippines,Italy,Poland,Jamaica,Vietnam,Mexico,Portugal,Ireland,France,Dominican-Republic,Laos,Ecuador,Taiwan, Haiti,Columbia,Hungary,Guatemala,Nicaragua,Scotland,Thailand,Yugoslavia,El-Salvador,Trinadad&Tobago,Peru,Hong,Holand-Netherlands]" "[normalisation:column;normalisation:-1]" "[/home/evrencan/machine_learning/adult_4.txt]" 2 "[>50K;<=50K]" "[0;1;0;0;0;1;0;0;0]" "[2]" "[-1.0;-1.0]" "[sigmoid:1.0;sigmoid:1.0.;leastsquares:0.001]" 0.5 0.7 "[100;0;0]" "[total_epoch_number:30;min_early_stop_epoch_number:2;training_protocol:0;cross_validation:false;recurrent_network:false;multi_label_classification:false]"
+
+./machine_learning.out "[numeric:1:sepal_length;numeric:1:sepal_width;numeric:1:petal_length;numeric:1:petal_width]" "[normalisation:column;normalisation:-1]" "[/home/evrencan/machine_learning/iris_txt.txt]" 3 "[Iris-setosa;Iris-versicolor;Iris-virginica]" "[0;1;0;0;0;1;0;0;0]" "[2]" "[-1.0;-1.0]" "[sigmoid:1.0;softmax:1.0;_softmaxleastsquares:0.001]" 0.5 0.7 "[100;0;0]" "[total_epoch_number:30;min_early_stop_epoch_number:2;training_protocol:0;cross_validation:false;recurrent_network:false;multi_label_classification:false]"
+
+
+./machine_learning.out "[1,1,1,1]" "[/home/evrencan/machine_learning/iris_txt.txt]" 3 "[Iris-setosa,Iris-versicolor,Iris-virginica]" "[0,1,0,0,0,1,0,0,0]" "[2]" "[-1.0,-1.0]" "[sigmoid:1.0,softmax:1.0.,leastsquares:0.001]" 0.5 0.7 "[100,0,0]" "[total_epoch_number:30,min_early_stop_epoch_number:2,training_protocol:0,cross_validation:false,recurrent_network:false,multi_label_classification:false]"
+
+
+./machine_learning.out "[1,1]" "[/home/evrencan/machine_learning/xor_data.txt]" 2 "[0,1]" "[0,1,0,0,0,1,0,0,0]" "[2]" "[-1.0,-1.0]" "[sigmoid:1.0,tanh:1.0,leastsquares:0.001]" 0.25 0.9 "[100,0,0]" "[total_epoch_number:200,min_early_stop_epoch_number:2,training_protocol:0,cross_validation:false,recurrent_network:false,multi_label_classification:false]"
+
+
+gcc machine_learning.o input_parameters_setters.o input_data_preprocessor.o mt19937ar.o weight_data_generator.o random_permutation_generator.o training_activation_functions.o validation_activation_functions.o test_activation_functions.o backpropagation_functions.o multilayer_perceptron.o -lm -o machine_learning.out
+
+./machine_learning.out "[1,1]" "[/home/evrencan/machine_learning/xor_data.txt]" 2 "[0,1]" "[0,1,0,0,0,1,0,0,0]" "[2]" "[-1.0,-1.0]" "[sigmoid:1.0,tanh:1.0,leastsquares:0.001]" 0.25 0.9 "[100,0,0]" "[total_epoch_number:200,min_early_stop_epoch_number:2,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+./machine_learning.out "[1,1,1,1,1,1,1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes2_9.txt]" 2 "[category_1,category_2]" "[0,1,0,0,0,1,0,0,0]" "[8]" "[-1,-1]" "[sigmoid:0.14,sigmoid:0.14,leastsquares:0.005]" 0.25 0.9 "[60,20,20]" "[total_epoch_number:1,min_early_stop_epoch_number:198,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+./machine_learning.out "[1,1,1,1]" "[/home/evrencan/machine_learning/iris_txt.txt]" 3 "[Iris-setosa,Iris-versicolor,Iris-virginica]" "[0,1,0,0,0,1,0,0,0]" "[4]" "[-1.0,-1.0]" "[sigmoid:1.0,softmax:1.0,_softmaxleastsquares:0.001]" 0.1 0.1 "[50,25,25]" "[total_epoch_number:1000,min_early_stop_epoch_number:500,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+
+./machine_learning.out "[1,1,1,1,1,1,1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes2_9.txt]" 2 "[category_1,category_2]" "[0,1,0,0,0,1,0,0,0]" "[8]" "[-1,-1]" "[sigmoid:0.1,softmax:0.1,_softmaxleastsquares:0.005]" 0.1 0.1 "[60,0,40]" "[total_epoch_number:50,min_early_stop_epoch_number:198,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+./main.out "[1,1,1,1,1,1,1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes2_9.txt]" 2 "[category_1,category_2]" "[0,1,0,0,0,1,0,0,0]" "[8]" "[-1,-1]" "[sigmoid:0.1,softmax:0.1,_softmaxleastsquares:0.005]" 0.1 0.1 "[60,0,40]" "[total_epoch_number:50,min_early_stop_epoch_number:198,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+./main.out "[1,1]" "[/home/evrencan/machine_learning/xor_data.txt]" 2 "[0,1,0,0,0,1,0,0,0]" "[2]" "[-1.0,-1.0]" "[sigmoid:1.0,tanh:1.0,leastsquares:0.001]" 0.25 0.9 "[100,0,0]" "[total_epoch_number:200,min_early_stop_epoch_number:2,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+
+./main.out "[1,1,1,1,1,1,1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes2_9.txt]" 2 "[0,1,0,0,0,1,0,0,0]" "[8]" "[-1,-1]" "[sigmoid:1.0,sigmoid:1.0,leastsquares:0.01]" 0.1 0.1 "[50,25,25]" "[total_epoch_number:5000,min_early_stop_epoch_number:1000,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+
+./main.out "[1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_5.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_6.txt]" 1 "[0,1,0,0,0,1,0,0,0]" "[2]" "[-1,-1]" "[sigmoid:0.1,softmax:0.1,_softmaxleastsquares:1.0]" 0.25 0.1 "[50,25,25]" "[total_epoch_number:5,min_early_stop_epoch_number:2,training_protocol:0,cross_validation:false,recurrent_network:false]"
+
+
+./main.out "[1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_5.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_6.txt]" 1 "[0,1,0,0,0,1,0,0,0]" "[2]" "[-1,-1]" "[sigmoid:0.1,sigmoid:0.1,leastsquares:1.0]" 0.25 0.1 "[50,25,25]"
+
+./main.out "[1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_5.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_6.txt]" 1 "[0,1,0,0,0,1,0,0,0]" "[2]" "[-1,-1]" "[sigmoid:0.1,sigmoid:0.1,leastsquares:1.0]" 0.25 0.1 "[50,25,25]" "[total_epoch_number:5,min_early_stop_epoch_number:2,sequential_training:true,batch_training:false,mini_batch_training:false,cross_validation:false,recurrent_network:false]"
+
+gcc main.o input_parameters_setters.o input_data_preprocessor.o mt19937ar.o weight_data_generator.o random_permutation_generator.o activation_backprogation_functions.o multilayer_perceptron.o -lm -o main.out
+
+gcc main.o weight_generator.o mt19937ar.o random_permutation_generator.o input_data_preprocessor.o perceptron.o multilayer_perceptron.o -lm -o main.out
+
+./main.out /home/evrencan/istanbulmusikisi_org/perceptron_data.txt
+./main.out /home/evrencan/istanbulmusikisi_org/diabetes_1_2.txt
+
+./main.out 2 "[1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_5.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_6.txt]" 1 [2] "[1,1]" "[sigmoid:0.1,sigmoid:0.1]" 2 0.25 0.1 "[50,25,25]" "[20,30]
+
+
+./main.out "[1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_5.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_6.txt]" 1 "[2]" 1 "[0,1,0,0,0,1,0,0,0]" "[-1,-1]" "[sigmoid:0.1,sigmoid:0.1]" 0.25 0.1 "[50,25,25]" "[20,30]"
+
+
+./main.o 2 "[1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes_1_2_3.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_5.txt]" 1 [2] "[1,1]" "[sigmoid:0.1,sigmoid:0.1]" 2 0.25 0.1 "[20,30]"
+
+./main.out 2 "[1,1]" "[/home/evrencan/istanbulmusikisi_org/diabetes_1_2_3.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_5.txt]" 1 [2] "[1,1]" "[sigmoid:0.1,sigmoid:0.1]" 2 0.25 0.1 "[20,30]"
+
+evrencan/istanbulmusikisi_org/diabetes_1_2_3.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_3.txt]" 1 [2] "[1,1]" "[sigmoid:0.1,sigmoid:0.1]" 2 0.25 0.1 "[20,30]"
+
+run 2 [1,1] [/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt] 1 [2] [1,1] [sigmoid,0.1,sigmoid 0.1] 2 0.25 0.1 [20,30]
+
+run 2 [1,1] [/home/evrencan/istanbulmusikisi_org/diabetes_1_2_4.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_5.txt,/home/evrencan/istanbulmusikisi_org/diabetes_1_2_6.txt] 1 [2] [1,1] [sigmoid:0.1,sigmoid:0.1] 2 0.25 0.1 [20,30]
