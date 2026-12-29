@@ -73,6 +73,7 @@
 
             <child>
             <object class="GtkEntry" id="tuning_app_create_tuning_window_fundamental_frequency_entry" >
+            <property name="text">200</property>
             <attributes>
             <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
             </attributes>
@@ -102,6 +103,7 @@
 
             <child>
             <object class="GtkEntry" id="tuning_app_create_tuning_window_generative_interval_entry" >
+            <property name="text">1.5</property>
             <attributes>
             <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
             </attributes>
@@ -130,6 +132,7 @@
 
             <child>
             <object class="GtkEntry" id="tuning_app_create_tuning_window_number_of_main_intervals_entry" >
+            <property name="text">7</property>
             <attributes>
             <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
             </attributes>
@@ -143,7 +146,7 @@
 
               <child>
             <object class="GtkLabel" id="tuning_app_create_tuning_window_number_of_extended_intervals_label" >
-            <property name="label">Number Of External Intervals:  </property>
+            <property name="label">Number Of Extended Intervals:  </property>
             <property name="use-underline">1</property>
             <property name="xalign">1</property>
  	    <attributes>
@@ -158,6 +161,7 @@
 
             <child>
             <object class="GtkEntry" id="tuning_app_create_tuning_window_number_of_extended_intervals_entry" >
+            <property name="text">0</property>
             <attributes>
             <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
             </attributes>
@@ -171,7 +175,7 @@
 
             <child>
             <object class="GtkLabel" id="tuning_app_create_tuning_window_total_cent_in_octave_label" >
-            <property name="label">Total Cent In Octave:  </property>
+            <property name="label">Total Cent:  </property>
             <property name="use-underline">1</property>
             <property name="xalign">1</property>
  	    <attributes>
@@ -186,6 +190,7 @@
 
             <child>
             <object class="GtkEntry" id="tuning_app_create_tuning_window_total_cent_in_octave_entry" >
+            <property name="text">1200</property>
             <attributes>
             <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
             </attributes>
@@ -214,7 +219,7 @@
 
             <child>
           <object class="GtkCheckButton" id="tuning_app_create_tuning_window_interval_size_convention_actication_enable_check">
-            <property name="active">false</property>
+            <property name="active">true</property>
             <layout>
             <property name="column">1</property>
             <property name="row">6</property>
@@ -240,12 +245,12 @@
 
        <child>
   <object class="GtkSpinButton" id="tuning_app_create_tuning_window_interval_size_convention_min_spin">
-     <property name="sensitive">false</property>
-    <property name="digits">2</property>
+     <property name="sensitive">true</property>
+    <property name="digits">4</property>
     <property name="numeric">true</property>
     <property name="adjustment">
              <object class="GtkAdjustment" id="tuning_app_create_tuning_window_interval_size_convention_min_adjustment">
-    <property name="lower">0</property>
+    <property name="lower">0.01</property>
     <property name="upper">100</property>
     <property name="value">1</property>
     <property name="step-increment">0.5</property>
@@ -281,12 +286,12 @@
 
      <child>
   <object class="GtkSpinButton" id="tuning_app_create_tuning_window_interval_size_convention_max_spin">
-     <property name="sensitive">false</property>
-    <property name="digits">2</property>
+     <property name="sensitive">true</property>
+    <property name="digits">4</property>
     <property name="numeric">true</property>
     <property name="adjustment">
             <object class="GtkAdjustment" id="tuning_app_create_tuning_window_interval_size_convention_max_adjustment">
-    <property name="lower">0</property>
+    <property name="lower">0.01</property>
     <property name="upper">100</property>
     <property name="value">2</property>
     <property name="step-increment">0.5</property>
@@ -306,10 +311,6 @@
 
 
 
-       <child>
-      
-
- </child>
 
            
 
@@ -325,6 +326,20 @@
     </child> 
 
    
+      <!-- messages, for example if a field is not correct -->
+      <child>
+      <object class="GtkLabel" id="tuning_app_create_tuning_window_message_label">
+        <property name="wrap">1</property>
+        <style>
+        <class name="error"/>
+        </style>
+         <layout>
+    <property name="column">0</property>
+    <property name="row">1</property>
+    </layout>
+      </object>
+      </child>
+
       <child>
       <object class="GtkBox" id="tuning_app_create_tuning_window_create_cancel_tuning_window_button_content_box">
         <property name="orientation">horizontal</property>
@@ -333,7 +348,7 @@
         <property name="homogeneous">1</property>
          <layout>
     <property name="column">0</property>
-    <property name="row">1</property>
+    <property name="row">2</property>
     </layout> 
 
        
@@ -341,20 +356,12 @@
              <child>
               <object class="GtkButton" id="tuning_app_create_tuning_window_create_tuning_button">
                 <property name="label">Create Tuning</property>
-               <layout>
-    <property name="column">0</property>
-    <property name="row">0</property>
-    </layout> 
             </object>
             </child>
 
    <child>
               <object class="GtkButton" id="tuning_app_create_tuning_window_cancel_tuning_button">
                 <property name="label">Cancel Tuning</property>
-               <layout>
-    <property name="column">1</property>
-    <property name="row">0</property>
-    </layout> 
             </object>
             </child>
 
