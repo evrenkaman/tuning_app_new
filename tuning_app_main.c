@@ -4,17 +4,7 @@
 #include "tuning_object.h"
 
 
-/* ---------- small helpers: each sets one property of a GObject ---------- */
-
-static void
-set_double (gpointer object, const gchar *name, gdouble number)
-{
-  GValue val = G_VALUE_INIT;
-  g_value_init (&val, G_TYPE_DOUBLE);
-  g_value_set_double (&val, number);
-  g_object_set_property (G_OBJECT (object), name, &val);
-  g_value_unset (&val);
-}
+/* Sets one property of a GObject. */
 
 static void
 set_uint (gpointer object, const gchar *name, guint number)
@@ -26,53 +16,15 @@ set_uint (gpointer object, const gchar *name, guint number)
   g_value_unset (&val);
 }
 
+/* Prints one limit; 0 means that it is not set (null in the file). */
 static void
-set_boolean (gpointer object, const gchar *name, gboolean flag)
+print_limit (const gchar *title, gdouble limit)
 {
-  GValue val = G_VALUE_INIT;
-  g_value_init (&val, G_TYPE_BOOLEAN);
-  g_value_set_boolean (&val, flag);
-  g_object_set_property (G_OBJECT (object), name, &val);
-  g_value_unset (&val);
+  if (limit > 0.0)
+    g_print ("%s %.15g\n", title, limit);
+  else
+    g_print ("%s not set\n", title);
 }
-
-
-/* Creates the TuningObject for tuning i of the configuration.
- * tuning_config_load() has already checked that every array has a value i. */
-static TuningObject *
-create_tuning_object (const TuningConfig *config, guint i)
-{
-  TuningObject *tuning_object = g_object_new (TUNING_OBJECT_TYPE, NULL);
-  guint64 main_intervals     = g_array_index (config->number_of_main_intervals, guint64, i);
-  guint64 extended_intervals = g_array_index (config->number_of_extended_intervals, guint64, i);
-
-  /* the name is only passed on if TuningObject has a "tuning-name" property */
-  if (g_object_class_find_property (G_OBJECT_GET_CLASS (tuning_object), "tuning-name") != NULL)
-    g_object_set (tuning_object, "tuning-name",
-                  (const gchar *) g_ptr_array_index (config->tuning_name, i), NULL);
-
-  set_double (tuning_object, "fundamental-frequency",
-              g_array_index (config->fundamental_frequency, gdouble, i));
-  set_double (tuning_object, "generative-interval",
-              g_array_index (config->generative_interval, gdouble, i));
-  set_uint   (tuning_object, "number-of-main-intervals",
-              (guint) MIN (main_intervals, G_MAXUINT));
-  set_uint   (tuning_object, "number-of-extended-intervals",
-              (guint) MIN (extended_intervals, G_MAXUINT));
-  set_double (tuning_object, "total-cent",
-              g_array_index (config->total_cent, gdouble, i));
-
-  set_double  (tuning_object, "interval-size-convention-lower-limit",
-               g_array_index (config->interval_size_convention_lower_limit, gdouble, i));
-  set_boolean (tuning_object, "interval-size-convention-lower-limit-is-set", TRUE);
-
-  set_double  (tuning_object, "interval-size-convention-upper-limit",
-               g_array_index (config->interval_size_convention_upper_limit, gdouble, i));
-  set_boolean (tuning_object, "interval-size-convention-upper-limit-is-set", TRUE);
-
-  return tuning_object;
-}
-
 
 /* Prints the input values of tuning i to the terminal. */
 static void
@@ -90,10 +42,10 @@ print_tuning (const TuningConfig *config, guint i)
            g_array_index (config->number_of_extended_intervals, guint64, i));
   g_print ("  total-cent:                           %.15g\n",
            g_array_index (config->total_cent, gdouble, i));
-  g_print ("  interval-size-convention-upper-limit: %.15g\n",
-           g_array_index (config->interval_size_convention_upper_limit, gdouble, i));
-  g_print ("  interval-size-convention-lower-limit: %.15g\n",
-           g_array_index (config->interval_size_convention_lower_limit, gdouble, i));
+  print_limit ("  interval-size-convention-upper-limit:",
+               g_array_index (config->interval_size_convention_upper_limit, gdouble, i));
+  print_limit ("  interval-size-convention-lower-limit:",
+               g_array_index (config->interval_size_convention_lower_limit, gdouble, i));
 }
 
 
@@ -179,7 +131,7 @@ main (int argc, char *argv[])
 
   for (guint i = 0; i < config->number_of_tuning; i++)
     {
-      TuningObject *tuning_object = create_tuning_object (config, i);
+      TuningObject *tuning_object = tuning_object_new_from_config (config, i);
       g_ptr_array_add (tuning_object_array, tuning_object);   /* the array owns it now */
 
       if (!config->interface_is_active)

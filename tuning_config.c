@@ -51,9 +51,10 @@ read_uint64_array (const gchar *key, json_value *v, guint64 min, GError **error)
   return arr;
 }
 
-/* Frequencies, frequency ratios and cents: every element must be > 0. */
+/* Frequencies, frequency ratios and cents: every element must be > 0.
+ * If allow_null is TRUE, an element can also be null ("not set"); it is stored as 0. */
 static GArray *
-read_positive_double_array (const gchar *key, json_value *v, GError **error)
+read_positive_double_array (const gchar *key, json_value *v, gboolean allow_null, GError **error)
 {
   if (v->type != json_array)
     {
@@ -75,10 +76,11 @@ read_positive_double_array (const gchar *key, json_value *v, GError **error)
         d = (gdouble) item->u.integer;
 
       /* d is still 0 if the element is not a number */
-      if (!(d > 0.0 && d <= G_MAXDOUBLE))
+      if (!(d > 0.0 && d <= G_MAXDOUBLE) && !(allow_null && item->type == json_null))
         {
           g_set_error (error, TUNING_CONFIG_ERROR, TUNING_CONFIG_ERROR_VALUE,
-                       "element %u of \"%s\" must be a number > 0", j, key);
+                       "element %u of \"%s\" must be a number > 0%s", j, key,
+                       allow_null ? " or null" : "");
           g_array_unref (arr);
           return NULL;
         }
@@ -203,11 +205,11 @@ tuning_config_new_from_json (const gchar  *json_text,
 
       else if (g_strcmp0 (key, "fundamental-frequency") == 0)
         ok = take_array (&config->fundamental_frequency,
-                         read_positive_double_array (key, v, error));
+                         read_positive_double_array (key, v, FALSE, error));
 
       else if (g_strcmp0 (key, "generative-interval") == 0)
         ok = take_array (&config->generative_interval,
-                         read_positive_double_array (key, v, error));
+                         read_positive_double_array (key, v, FALSE, error));
 
       else if (g_strcmp0 (key, "number-of-main-intervals") == 0)
         ok = take_array (&config->number_of_main_intervals,
@@ -219,15 +221,15 @@ tuning_config_new_from_json (const gchar  *json_text,
 
       else if (g_strcmp0 (key, "total-cent") == 0)
         ok = take_array (&config->total_cent,
-                         read_positive_double_array (key, v, error));
+                         read_positive_double_array (key, v, FALSE, error));
 
       else if (g_strcmp0 (key, "interval-size-convention-upper-limit") == 0)
         ok = take_array (&config->interval_size_convention_upper_limit,
-                         read_positive_double_array (key, v, error));
+                         read_positive_double_array (key, v, TRUE, error));
 
       else if (g_strcmp0 (key, "interval-size-convention-lower-limit") == 0)
         ok = take_array (&config->interval_size_convention_lower_limit,
-                         read_positive_double_array (key, v, error));
+                         read_positive_double_array (key, v, TRUE, error));
 
       else
         g_printerr ("Warning: unknown key \"%s\" ignored\n", key);
@@ -290,13 +292,13 @@ tuning_config_check (const TuningConfig  *config,
         }
     }
 
-  /* the lower limit must be below the upper limit in every tuning */
+  /* the lower limit must be below the upper limit in every tuning that has both (0 = not set) */
   for (guint t = 0; t < config->tuning_name->len; t++)
     {
       gdouble lower = g_array_index (config->interval_size_convention_lower_limit, gdouble, t);
       gdouble upper = g_array_index (config->interval_size_convention_upper_limit, gdouble, t);
 
-      if (lower >= upper)
+      if (lower > 0.0 && upper > 0.0 && lower >= upper)
         {
           g_set_error (error, TUNING_CONFIG_ERROR, TUNING_CONFIG_ERROR_VALUE,
                        "tuning %u (\"%s\"): \"interval-size-convention-lower-limit\" (%g) must be "

@@ -27,8 +27,8 @@ typedef struct _TuningConfig
   GArray    *number_of_main_intervals;               /* guint64, >= 1 */
   GArray    *number_of_extended_intervals;           /* guint64, >= 0 */
   GArray    *total_cent;                             /* gdouble, > 0 */
-  GArray    *interval_size_convention_upper_limit;   /* gdouble, frequency ratio > lower limit */
-  GArray    *interval_size_convention_lower_limit;   /* gdouble, frequency ratio > 0 */
+  GArray    *interval_size_convention_upper_limit;   /* gdouble, ratio > lower limit; 0 = not set (null) */
+  GArray    *interval_size_convention_lower_limit;   /* gdouble, ratio > 0; 0 = not set (null) */
 } TuningConfig;
 
 TuningConfig *tuning_config_new_from_json (const gchar         *json_text,

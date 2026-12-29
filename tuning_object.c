@@ -792,7 +792,8 @@ tuning_object_new_from_config (const TuningConfig *config,
   guint64 main_intervals     = g_array_index (config->number_of_main_intervals, guint64, index);
   guint64 extended_intervals = g_array_index (config->number_of_extended_intervals, guint64, index);
 
-  return g_object_new (TUNING_OBJECT_TYPE,
+  TuningObject *self =
+         g_object_new (TUNING_OBJECT_TYPE,
                        "tuning-name",
                        (const gchar *) g_ptr_array_index (config->tuning_name, index),
                        "fundamental-frequency",
@@ -805,13 +806,20 @@ tuning_object_new_from_config (const TuningConfig *config,
                        (guint) MIN (extended_intervals, G_MAXUINT),
                        "total-cent",
                        g_array_index (config->total_cent, gdouble, index),
-                       "interval-size-convention-upper-limit",
-                       g_array_index (config->interval_size_convention_upper_limit, gdouble, index),
-                       "interval-size-convention-upper-limit-is-set", TRUE,
-                       "interval-size-convention-lower-limit",
-                       g_array_index (config->interval_size_convention_lower_limit, gdouble, index),
-                       "interval-size-convention-lower-limit-is-set", TRUE,
                        NULL);
+
+  /* 0 means that the limit is not set (null in the file) */
+  gdouble upper = g_array_index (config->interval_size_convention_upper_limit, gdouble, index);
+  gdouble lower = g_array_index (config->interval_size_convention_lower_limit, gdouble, index);
+
+  if (upper > 0.0)
+    g_object_set (self, "interval-size-convention-upper-limit", upper,
+                  "interval-size-convention-upper-limit-is-set", TRUE, NULL);
+  if (lower > 0.0)
+    g_object_set (self, "interval-size-convention-lower-limit", lower,
+                  "interval-size-convention-lower-limit-is-set", TRUE, NULL);
+
+  return self;
 }
 
 gboolean
@@ -865,6 +873,61 @@ tuning_object_print_intervals (TuningObject *self)
     }
   print_row (priv, 0, "Upward intervals");
   print_row (priv, 1, "Downward intervals");
+}
+
+
+/* ---------- saving ---------- */
+
+/* Adds "text" with quotes; characters that JSON does not allow are escaped. */
+static void
+append_json_string (GString *json, const gchar *text)
+{
+  g_string_append_c (json, '"');
+  for (const gchar *c = text != NULL ? text : ""; *c != '\0'; c++)
+    {
+      if (*c == '"' || *c == '\\')
+        g_string_append_printf (json, "\\%c", *c);
+      else if ((guchar) *c < 0x20)
+        g_string_append_printf (json, "\\u%04x", (guint) (guchar) *c);
+      else
+        g_string_append_c (json, *c);
+    }
+  g_string_append_c (json, '"');
+}
+
+/* Adds one line with a decimal number, or null if it is not set. The full precision is
+ * kept, always with a dot. */
+static void
+append_json_double (GString *json, const gchar *key, gdouble number, gboolean is_set, const gchar *end)
+{
+  gchar buffer[G_ASCII_DTOSTR_BUF_SIZE];
+
+  g_string_append_printf (json, "  \"%s\" : [%s]%s\n", key,
+                          is_set ? g_ascii_dtostr (buffer, sizeof (buffer), number) : "null", end);
+}
+
+gchar *
+tuning_object_to_json (TuningObject *self)
+{
+  g_return_val_if_fail (TUNING_IS_OBJECT (self), NULL);
+
+  TuningObjectPrivate *priv = PRIV (self);
+  GString *json = g_string_new ("{\n  \"tuning-name\" : [");
+
+  append_json_string (json, priv->tuning_name);
+  g_string_append (json, "],\n  \"interface-is-active\" : 1,\n  \"number-of-tuning\" : 1,\n");
+  append_json_double (json, "fundamental-frequency", priv->fundamental_frequency, TRUE, ",");
+  append_json_double (json, "generative-interval", priv->generative_interval, TRUE, ",");
+  g_string_append_printf (json, "  \"number-of-main-intervals\" : [%u],\n", priv->number_of_main_intervals);
+  g_string_append_printf (json, "  \"number-of-extended-intervals\" : [%u],\n", priv->number_of_extended_intervals);
+  append_json_double (json, "total-cent", priv->total_cent, TRUE, ",");
+  append_json_double (json, "interval-size-convention-upper-limit", priv->interval_size_convention_upper_limit,
+                      priv->interval_size_convention_upper_limit_is_set, ",");
+  append_json_double (json, "interval-size-convention-lower-limit", priv->interval_size_convention_lower_limit,
+                      priv->interval_size_convention_lower_limit_is_set, "");
+  g_string_append (json, "}\n");
+
+  return g_string_free (json, FALSE);
 }
 
 

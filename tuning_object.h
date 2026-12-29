@@ -36,6 +36,10 @@ TuningObject *tuning_object_new_from_config                          (const Tuni
 gboolean      tuning_object_calculate_intervals                      (TuningObject       *self,
                                                                       GError            **error);
 
+/* Returns the values of this tuning as JSON text in the format of the configuration
+ * file. Free it with g_free(). */
+gchar        *tuning_object_to_json                                  (TuningObject       *self);
+
 /* prints the calculated intervals as a table to the terminal */
 void          tuning_object_print_intervals                          (TuningObject       *self);
 
