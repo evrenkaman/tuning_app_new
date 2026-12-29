@@ -1,3 +1,4 @@
+#include <math.h>
 #include <gtk/gtk.h>
 #include "tuning_object.h"
 #include "tuning_app.h"
@@ -19,6 +20,34 @@ struct _TuningAppWindow
 
 
 G_DEFINE_TYPE(TuningAppWindow, tuning_app_window, GTK_TYPE_WINDOW);
+
+/* Everything that belongs to one tab, so that the callbacks can find it. */
+typedef struct
+{
+  TuningObject  *tuning_object;                  /* own reference */
+  GListStore    *result;                         /* rows of the table, own reference */
+  GtkWidget     *message;                        /* label for errors */
+  GtkAdjustment *fundamental_frequency;
+  GtkAdjustment *generative_interval;
+  GtkAdjustment *number_of_main_intervals;
+  GtkAdjustment *number_of_extended_intervals;
+  GtkAdjustment *total_cent;
+  GtkAdjustment *lower_limit;
+  GtkAdjustment *upper_limit;
+  GtkWidget     *lower_limit_enabled;            /* check button */
+  GtkWidget     *upper_limit_enabled;            /* check button */
+} TuningTab;
+
+static void
+tuning_tab_free (gpointer data)
+{
+  TuningTab *tab = data;
+
+  g_object_unref (tab->tuning_object);
+  g_object_unref (tab->result);
+  g_free (tab);
+}
+
 
 static void
 tuning_app_window_dispose (GObject *object)
@@ -181,126 +210,98 @@ TuningAppCreateTuningWindow *win;
 
 
 
-void tuning_app_window_adjustment_value_changed_double_callback
-(
-GtkWidget *widget,
-gpointer   data
-)
-{
-gchar buffer[256];
-gdouble adjustment_value=gtk_adjustment_get_value(GTK_ADJUSTMENT(widget));
-
-g_ascii_formatd(buffer, sizeof(buffer), "%.4f", adjustment_value);
-//g_ascii_dtostr (buffer,sizeof (buffer),fundamental_frequency);
-g_debug("adjustment_value is : %s",buffer);
-gtk_editable_set_text (GTK_EDITABLE(data),buffer);
-
-}
-
-
-void tuning_app_window_adjustment_value_changed_int_callback
-(
-GtkWidget *widget,
-gpointer   data
-)
-{
-gchar buffer[256];
-gdouble adjustment_value=gtk_adjustment_get_value(GTK_ADJUSTMENT(widget));
-
-g_ascii_formatd(buffer, sizeof(buffer), "%.0f", adjustment_value);
-//g_ascii_dtostr (buffer,sizeof (buffer),fundamental_frequency);
-g_debug("adjustment_value is : %s",buffer);
-gtk_editable_set_text (GTK_EDITABLE(data),buffer);
-
-}
-
-/* Adds the fields for one limit to the grid, starting at "row":
- * title, "Enabled" check button, entry and slider (4 rows). */
+/* Writes the value of a slider into its entry field. */
 static void
-tuning_app_window_add_limit_fields (GtkGrid     *grid,
-                                    gint         row,
-                                    const gchar *title,
-                                    gdouble      limit,
-                                    gboolean     limit_is_set)
+tuning_app_window_show_value (GtkAdjustment *adjustment, gpointer data)
 {
-  gchar buffer[G_ASCII_DTOSTR_BUF_SIZE];
+  gchar buffer[256];
+  guint digits = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (data), "digits"));
+
+  g_ascii_formatd (buffer, sizeof (buffer), digits == 0 ? "%.0f" : "%.4f",
+                   gtk_adjustment_get_value (adjustment));
+  gtk_editable_set_text (GTK_EDITABLE (data), buffer);
+}
+
+
+/* Enter was pressed in an entry field: moves the slider to the typed number. */
+static void
+tuning_app_window_entry_activated (GtkEntry *entry, gpointer data)
+{
+  GtkAdjustment *adjustment = GTK_ADJUSTMENT (data);
+  gchar *text = g_strdup (gtk_editable_get_text (GTK_EDITABLE (entry)));
+  gchar *end = NULL;
+
+  tuning_app_window_show_value (adjustment, entry);   /* the text of the current value */
+
+  if (!g_str_equal (text, gtk_editable_get_text (GTK_EDITABLE (entry))))
+    {
+      gdouble value = g_ascii_strtod (g_strdelimit (g_strstrip (text), ",", '.'), &end);
+
+      /* only if the whole text is a number; otherwise the old value stays */
+      if (end != text && *end == '\0' && value == value)
+        {
+          if (GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (entry), "digits")) == 0)
+            value = floor (value + 0.5);
+          gtk_adjustment_set_value (adjustment, value);
+        }
+    }
+  g_free (text);
+}
+
+
+/* Adds one value to the grid, starting at "row": title, entry field and slider.
+ * If "check" is not NULL, an "Enabled" check button is added below the title.
+ * digits: 0 for whole numbers, 4 for decimal numbers. */
+static GtkAdjustment *
+tuning_app_window_add_field (GtkGrid     *grid,
+                             gint         row,
+                             const gchar *title,
+                             gdouble      value,
+                             gdouble      min,
+                             gdouble      max,
+                             guint        digits,
+                             GtkWidget  **check)
+{
+  /* a value from the configuration file may be outside the usual range */
+  GtkAdjustment *adjustment = gtk_adjustment_new (value, MIN (min, value), MAX (max, value),
+                                                  digits == 0 ? 1.0 : 0.01, digits == 0 ? 5.0 : 0.1, 0.0);
   gchar *markup = g_strdup_printf ("<big>%s</big>", title);
   GtkWidget *label = gtk_label_new (NULL);
-  GtkWidget *check = gtk_check_button_new_with_label ("Enabled");
   GtkWidget *entry = gtk_entry_new ();
-  GtkAdjustment *adjustment = gtk_adjustment_new (limit, 0.0, 1.0e2, 0.1, 5.0, 0.0);
   GtkWidget *scale = gtk_scale_new (GTK_ORIENTATION_HORIZONTAL, adjustment);
 
   gtk_label_set_markup (GTK_LABEL (label), markup);
   g_free (markup);
 
-  gtk_check_button_set_active (GTK_CHECK_BUTTON (check), limit_is_set);
-  gtk_editable_set_text (GTK_EDITABLE (entry), g_ascii_dtostr (buffer, sizeof (buffer), limit));
-  g_signal_connect (adjustment, "value-changed",
-                    G_CALLBACK (tuning_app_window_adjustment_value_changed_double_callback), entry);
+  g_object_set_data (G_OBJECT (entry), "digits", GUINT_TO_POINTER (digits));
+  gtk_range_set_round_digits (GTK_RANGE (scale), digits);
+  tuning_app_window_show_value (adjustment, entry);
 
-  gtk_grid_attach (grid, label, 0, row,     1, 1);
-  gtk_grid_attach (grid, check, 0, row + 1, 1, 1);
-  gtk_grid_attach (grid, entry, 0, row + 2, 1, 1);
-  gtk_grid_attach (grid, scale, 0, row + 3, 1, 1);
+  g_signal_connect (adjustment, "value-changed", G_CALLBACK (tuning_app_window_show_value), entry);
+  g_signal_connect (entry, "activate", G_CALLBACK (tuning_app_window_entry_activated), adjustment);
+
+  gtk_grid_attach (grid, label, 0, row++, 1, 1);
+  if (check != NULL)
+    {
+      *check = gtk_check_button_new_with_label ("Enabled");
+      gtk_grid_attach (grid, *check, 0, row++, 1, 1);
+    }
+  gtk_grid_attach (grid, entry, 0, row++, 1, 1);
+  gtk_grid_attach (grid, scale, 0, row, 1, 1);
+
+  return adjustment;
 }
 
-void tuning_app_window_add_window_stack(TuningAppWindow *tuning_app_window,TuningObject *tuning_object,guint i)
+
+/* Shows the current results of "tuning_object" in the table: first all old rows are
+ * removed, then two rows for every interval are added (upward and downward).
+ * It can be called again whenever the intervals were calculated again. */
+static void
+tuning_app_window_fill_table (GListStore *result, TuningObject *tuning_object)
 {
-GtkWidget *grid=gtk_grid_new ();
-GtkWidget *label;
-GtkWidget *button;
-GtkWidget *gtk_scale;
-GtkWidget *gtk_entry;
-GtkAdjustment *adjustment;
-gtk_grid_set_column_spacing (
-  GTK_GRID(grid),
-  10
-);
- gtk_grid_set_row_spacing (
-  GTK_GRID(grid),
-  10
-);
-
-GtkWidget *scrolled_window=gtk_scrolled_window_new ();
-
-gtk_scrolled_window_set_policy (
-  GTK_SCROLLED_WINDOW(scrolled_window),
- GTK_POLICY_AUTOMATIC,
-  GTK_POLICY_AUTOMATIC
-);
-
-gtk_scrolled_window_set_min_content_height (
-  GTK_SCROLLED_WINDOW(scrolled_window),
-  500
-);
-
-gtk_scrolled_window_set_min_content_width (
-  GTK_SCROLLED_WINDOW(scrolled_window),
-  900
-);
-
-/* the table uses all the remaining width; if it is too narrow, it can be scrolled */
-gtk_widget_set_hexpand (scrolled_window, TRUE);
-
-GtkWidget *gtk_box=gtk_box_new (GTK_ORIENTATION_HORIZONTAL,10);
-GtkWidget *gtk_save_cancel_tuning_button_box=gtk_box_new (GTK_ORIENTATION_HORIZONTAL,10);
-GtkWidget *gtk_main_box=gtk_box_new (GTK_ORIENTATION_VERTICAL,10);
-
-
-
-
-
-gdouble fundamental_frequency;
-gdouble generative_interval;
 guint number_of_main_intervals;
 guint number_of_extended_intervals;
 guint total_number_of_intervals;
-gdouble total_cent;
-gdouble interval_size_convention_lower_limit;
-gdouble interval_size_convention_upper_limit;
-gboolean interval_size_convention_lower_limit_is_set;
-gboolean interval_size_convention_upper_limit_is_set;
 gdouble **interval_array; 
 guint **interval_ascended_order_index_array;
 gdouble **interval_size_in_cents_array;
@@ -308,22 +309,13 @@ gdouble **transposed_interval_array;
 gdouble **transposed_interval_size_in_cents_array;
 GList *name_list_1;
 GList *name_list_2;
-gchar *tuning_object_name;
-
-
 GString *g_string_1=NULL;
+GtkStringList  *tuning_object_data_string_object_list=NULL; 
+gchar buffer[256];
 
 g_object_get (G_OBJECT (tuning_object),
-               "tuning-name", &tuning_object_name, 
-               "fundamental-frequency", &fundamental_frequency,
-               "generative-interval", &generative_interval,
                "number-of-main-intervals", &number_of_main_intervals,
                "number-of-extended-intervals", &number_of_extended_intervals,
-               "total-cent", &total_cent,
-               "interval-size-convention-lower-limit", &interval_size_convention_lower_limit,
-               "interval-size-convention-upper-limit", &interval_size_convention_upper_limit,
-               "interval-size-convention-lower-limit-is-set", &interval_size_convention_lower_limit_is_set,
-               "interval-size-convention-upper-limit-is-set", &interval_size_convention_upper_limit_is_set,
                "interval-array", &interval_array,
                "transposed-interval-array", &transposed_interval_array,
                "interval-ascended-order-index-array", &interval_ascended_order_index_array, 
@@ -333,16 +325,14 @@ g_object_get (G_OBJECT (tuning_object),
                "name-list-2",&name_list_2, 
                NULL);
 
+if (name_list_1 == NULL)      /* nothing calculated yet: the table stays empty */
+{
+  g_list_store_remove_all (result);
+  return;
+}
 
-
-
-g_debug("*tuning_object_name->str: %s",tuning_object_name);
-
-g_debug("generative_interval: %f",generative_interval);
-
-g_debug("number_of_main_intervals: %d",number_of_main_intervals);
-
-g_debug("number-of-extended-intervals: %d",number_of_extended_intervals);
+/* the new rows are collected first, so that the table is updated only once */
+GPtrArray *rows = g_ptr_array_new_with_free_func (g_object_unref);
 
 total_number_of_intervals=number_of_main_intervals+number_of_extended_intervals;
 
@@ -380,33 +370,6 @@ g_string_1=(GString*) g_list_nth_data (
  g_debug("g_list_nth_data (name_list_1,%d): %s",2*i+1,g_string_1->str);
 
   }
-
-
-GListStore *result;
-result = g_list_store_new (GTK_TYPE_STRING_LIST);
-GtkWidget *tuning_object_data_string_column_view=gtk_column_view_new (NULL);
-//GtkWidget *gtk_stack_switcher;
-GtkStringList  *tuning_object_data_string_object_list=NULL; 
-
-/* the order of the titles is the order of the texts in each row (see below) */
-const gchar *column_titles[] = {
-  "Interval",
-  "In terms of a and v",
-  "Ratio (decimals)",
-  "Size in cents",
-  "Transposed ratio (decimals)",
-  "Transposed interval size in cents",
-  "Ascending in terms of a and v",
-  "Ascending transposed ratio (decimals)",
-  "Ascending transposed size in cents",
-};
-
-for (guint column=0;column<G_N_ELEMENTS (column_titles);column++)
-  tuning_app_window_add_column (GTK_COLUMN_VIEW(tuning_object_data_string_column_view),
-                                column_titles[column],
-                                column);
-
-gchar buffer[256];
 
 g_debug("tuning_object_data_string_object_list starts");
 
@@ -502,8 +465,7 @@ gtk_string_list_append
 tuning_object_data_string_object_list,
 g_ascii_formatd (buffer,sizeof (buffer),TABLE_NUMBER_FORMAT,*(*(transposed_interval_size_in_cents_array+0)+ascended_order))
 );
-g_list_store_append (result, tuning_object_data_string_object_list);
-g_object_unref (tuning_object_data_string_object_list);   /* the table keeps its own reference */
+g_ptr_array_add (rows, tuning_object_data_string_object_list);
 }
 
 
@@ -601,15 +563,158 @@ gtk_string_list_append
 tuning_object_data_string_object_list,
 g_ascii_formatd (buffer,sizeof (buffer),TABLE_NUMBER_FORMAT,*(*(transposed_interval_size_in_cents_array+1)+ascended_order))
 );
-g_list_store_append (result, tuning_object_data_string_object_list);
-g_object_unref (tuning_object_data_string_object_list);   /* the table keeps its own reference */
+g_ptr_array_add (rows, tuning_object_data_string_object_list);
 
 
 }
 
 g_debug("tuning_object_data_string_object_list starts");
 
-g_debug("g_list_store_append (result, tuning_object_data_string_object_list) finished");
+/* replace all old rows by the new ones; the table takes its own references */
+g_list_store_splice (result, 0, g_list_model_get_n_items (G_LIST_MODEL (result)), rows->pdata, rows->len);
+g_ptr_array_unref (rows);
+
+g_debug("g_list_store_splice (result, ...) finished");
+}
+
+/* A value of the tab was changed: calculates the intervals again and updates the table.
+ * Audio and visualization can be updated here as well. */
+static void
+tuning_app_window_update_tuning (TuningTab *tab)
+{
+  GError *error = NULL;
+
+  g_object_set (tab->tuning_object,
+                "fundamental-frequency", gtk_adjustment_get_value (tab->fundamental_frequency),
+                "generative-interval", gtk_adjustment_get_value (tab->generative_interval),
+                "number-of-main-intervals", (guint) gtk_adjustment_get_value (tab->number_of_main_intervals),
+                "number-of-extended-intervals", (guint) gtk_adjustment_get_value (tab->number_of_extended_intervals),
+                "total-cent", gtk_adjustment_get_value (tab->total_cent),
+                "interval-size-convention-lower-limit", gtk_adjustment_get_value (tab->lower_limit),
+                "interval-size-convention-upper-limit", gtk_adjustment_get_value (tab->upper_limit),
+                "interval-size-convention-lower-limit-is-set",
+                gtk_check_button_get_active (GTK_CHECK_BUTTON (tab->lower_limit_enabled)),
+                "interval-size-convention-upper-limit-is-set",
+                gtk_check_button_get_active (GTK_CHECK_BUTTON (tab->upper_limit_enabled)),
+                NULL);
+
+  if (!tuning_object_calculate_intervals (tab->tuning_object, &error))
+    {
+      /* the table keeps the last correct results */
+      gtk_label_set_text (GTK_LABEL (tab->message), error != NULL ? error->message : "calculation failed");
+      g_clear_error (&error);
+      return;
+    }
+
+  gtk_label_set_text (GTK_LABEL (tab->message), "");
+  tuning_app_window_fill_table (tab->result, tab->tuning_object);
+}
+
+
+void tuning_app_window_add_window_stack(TuningAppWindow *tuning_app_window,TuningObject *tuning_object,guint i)
+{
+GtkWidget *grid=gtk_grid_new ();
+GtkWidget *button;
+gtk_grid_set_column_spacing (
+  GTK_GRID(grid),
+  10
+);
+ gtk_grid_set_row_spacing (
+  GTK_GRID(grid),
+  10
+);
+
+GtkWidget *scrolled_window=gtk_scrolled_window_new ();
+
+gtk_scrolled_window_set_policy (
+  GTK_SCROLLED_WINDOW(scrolled_window),
+ GTK_POLICY_AUTOMATIC,
+  GTK_POLICY_AUTOMATIC
+);
+
+gtk_scrolled_window_set_min_content_height (
+  GTK_SCROLLED_WINDOW(scrolled_window),
+  500
+);
+
+gtk_scrolled_window_set_min_content_width (
+  GTK_SCROLLED_WINDOW(scrolled_window),
+  900
+);
+
+/* the table uses all the remaining width; if it is too narrow, it can be scrolled */
+gtk_widget_set_hexpand (scrolled_window, TRUE);
+
+GtkWidget *gtk_box=gtk_box_new (GTK_ORIENTATION_HORIZONTAL,10);
+GtkWidget *gtk_save_cancel_tuning_button_box=gtk_box_new (GTK_ORIENTATION_HORIZONTAL,10);
+GtkWidget *gtk_main_box=gtk_box_new (GTK_ORIENTATION_VERTICAL,10);
+
+
+
+
+
+gdouble fundamental_frequency;
+gdouble generative_interval;
+guint number_of_main_intervals;
+guint number_of_extended_intervals;
+gdouble total_cent;
+gdouble interval_size_convention_lower_limit;
+gdouble interval_size_convention_upper_limit;
+gboolean interval_size_convention_lower_limit_is_set;
+gboolean interval_size_convention_upper_limit_is_set;
+gchar *tuning_object_name;
+
+
+
+g_object_get (G_OBJECT (tuning_object),
+               "tuning-name", &tuning_object_name, 
+               "fundamental-frequency", &fundamental_frequency,
+               "generative-interval", &generative_interval,
+               "number-of-main-intervals", &number_of_main_intervals,
+               "number-of-extended-intervals", &number_of_extended_intervals,
+               "total-cent", &total_cent,
+               "interval-size-convention-lower-limit", &interval_size_convention_lower_limit,
+               "interval-size-convention-upper-limit", &interval_size_convention_upper_limit,
+               "interval-size-convention-lower-limit-is-set", &interval_size_convention_lower_limit_is_set,
+               "interval-size-convention-upper-limit-is-set", &interval_size_convention_upper_limit_is_set,
+               NULL);
+
+
+
+
+g_debug("*tuning_object_name->str: %s",tuning_object_name);
+
+g_debug("generative_interval: %f",generative_interval);
+
+g_debug("number_of_main_intervals: %d",number_of_main_intervals);
+
+g_debug("number-of-extended-intervals: %d",number_of_extended_intervals);
+
+GListStore *result;
+result = g_list_store_new (GTK_TYPE_STRING_LIST);
+GtkWidget *tuning_object_data_string_column_view=gtk_column_view_new (NULL);
+//GtkWidget *gtk_stack_switcher;
+
+/* the order of the titles is the order of the texts in each row (see below) */
+const gchar *column_titles[] = {
+  "Interval",
+  "In terms of a and v",
+  "Ratio (decimals)",
+  "Size in cents",
+  "Transposed ratio (decimals)",
+  "Transposed interval size in cents",
+  "Ascending in terms of a and v",
+  "Ascending transposed ratio (decimals)",
+  "Ascending transposed size in cents",
+};
+
+for (guint column=0;column<G_N_ELEMENTS (column_titles);column++)
+  tuning_app_window_add_column (GTK_COLUMN_VIEW(tuning_object_data_string_column_view),
+                                column_titles[column],
+                                column);
+
+
+tuning_app_window_fill_table (result, tuning_object);
 
 GtkSingleSelection *selection = gtk_single_selection_new (G_LIST_MODEL (result));   /* takes over "result" */
 gtk_column_view_set_model (
@@ -623,158 +728,47 @@ gtk_column_view_set_show_column_separators (
   1
 );
 
-//GtkWidget *tuning_parameter_box=gtk_box_new (GTK_ORIENTATION_VERTICAL,5);
+/* the sliders and entry fields; the ranges can be changed here */
+TuningTab *tab = g_new0 (TuningTab, 1);
+tab->tuning_object = g_object_ref (tuning_object);
+tab->result = g_object_ref (result);
 
+tab->fundamental_frequency = tuning_app_window_add_field (GTK_GRID (grid), 0,
+  "Fundamental Frequency: ", fundamental_frequency, 1.0, 2000.0, 4, NULL);
+tab->generative_interval = tuning_app_window_add_field (GTK_GRID (grid), 3,
+  "Generative Interval: ", generative_interval, 1.0, 4.0, 4, NULL);
+tab->number_of_main_intervals = tuning_app_window_add_field (GTK_GRID (grid), 6,
+  "Number of Main Intervals: ", number_of_main_intervals, 1.0, 100.0, 0, NULL);
+tab->number_of_extended_intervals = tuning_app_window_add_field (GTK_GRID (grid), 9,
+  "Number of Extended Intervals: ", number_of_extended_intervals, 0.0, 100.0, 0, NULL);
+tab->total_cent = tuning_app_window_add_field (GTK_GRID (grid), 12,
+  "Total Cent: ", total_cent, 1.0, 2400.0, 4, NULL);
+tab->lower_limit = tuning_app_window_add_field (GTK_GRID (grid), 15,
+  "Interval Size Convention Lower Limit: ", interval_size_convention_lower_limit, 0.1, 4.0, 4,
+  &tab->lower_limit_enabled);
+tab->upper_limit = tuning_app_window_add_field (GTK_GRID (grid), 19,
+  "Interval Size Convention Upper Limit: ", interval_size_convention_upper_limit, 0.1, 4.0, 4,
+  &tab->upper_limit_enabled);
 
-  // creates the spinbutton, with no decimal places
-g_debug("fundamental_frequency is %f",fundamental_frequency);
-g_debug("generative_interval is %f",generative_interval);    
-//GValue val_2 = G_VALUE_INIT;
-//g_value_init (&val_2, G_TYPE_DOUBLE);
-//g_object_get_property (G_OBJECT (tuning_object),"fundamental-frequency", &val_2);
-//gdouble fundamental_frequency=g_value_get_double (&val_2);
-adjustment = gtk_adjustment_new (fundamental_frequency, 0.0, 1.0e4, 1.0, 5.0, 0.0);
-//spin_button = gtk_spin_button_new (adjustment, 1.0, 4);
-buffer[0]=0;
-g_ascii_formatd(buffer, sizeof(buffer), "%.4f", fundamental_frequency);
-//g_ascii_dtostr (buffer,sizeof (buffer),fundamental_frequency);
-g_debug("fundamental frequency is : %s",buffer);
-gtk_entry=gtk_entry_new ();
-gtk_editable_set_text (GTK_EDITABLE(gtk_entry),buffer);
+gtk_check_button_set_active (GTK_CHECK_BUTTON (tab->lower_limit_enabled), interval_size_convention_lower_limit_is_set);
+gtk_check_button_set_active (GTK_CHECK_BUTTON (tab->upper_limit_enabled), interval_size_convention_upper_limit_is_set);
 
-gtk_scale=gtk_scale_new (GTK_ORIENTATION_HORIZONTAL,adjustment);
+/* always visible, so that the window does not jump when a message appears */
+tab->message = gtk_label_new ("");
+gtk_widget_add_css_class (tab->message, "error");
 
-g_signal_connect (adjustment, "value-changed", G_CALLBACK (tuning_app_window_adjustment_value_changed_double_callback),gtk_entry);
+/* from now on, every change updates the table */
+GtkAdjustment *adjustments[] = {
+  tab->fundamental_frequency, tab->generative_interval, tab->number_of_main_intervals,
+  tab->number_of_extended_intervals, tab->total_cent, tab->lower_limit, tab->upper_limit,
+};
+for (guint a=0;a<G_N_ELEMENTS (adjustments);a++)
+  g_signal_connect_swapped (adjustments[a], "value-changed", G_CALLBACK (tuning_app_window_update_tuning), tab);
+g_signal_connect_swapped (tab->lower_limit_enabled, "toggled", G_CALLBACK (tuning_app_window_update_tuning), tab);
+g_signal_connect_swapped (tab->upper_limit_enabled, "toggled", G_CALLBACK (tuning_app_window_update_tuning), tab);
 
-label=gtk_label_new  (NULL);
-gtk_label_set_markup (GTK_LABEL (label), "<big>Fundamental Frequency: </big>");
-gtk_grid_attach (GTK_GRID (grid), label, 0, 0, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_entry, 0, 1, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_scale, 0, 2, 1, 1);
-//g_value_unset (&val_2);
-
-
-//g_value_init (&val_2, G_TYPE_DOUBLE);
-//g_object_get_property (G_OBJECT (tuning_object),"generative-interval", &val_2);
-//gdouble generative_interval=g_value_get_double (&val_2);
-adjustment = gtk_adjustment_new (generative_interval, 0.0001, 1.0e2, 0.1, 5.0, 0.0);
-//spin_button = gtk_spin_button_new (adjustment, 1.0, 4);
-buffer[0]=0;
-g_ascii_formatd(buffer, sizeof(buffer), "%.4f", generative_interval);
-
-gtk_entry=gtk_entry_new ();
-gtk_editable_set_text (GTK_EDITABLE(gtk_entry),buffer);
-
-gtk_scale=gtk_scale_new (GTK_ORIENTATION_HORIZONTAL,adjustment);
-
-g_signal_connect (adjustment, "value-changed", G_CALLBACK (tuning_app_window_adjustment_value_changed_double_callback),gtk_entry);
-
-
-label=gtk_label_new  (NULL);
-
-buffer[0]=0;
-g_ascii_dtostr (buffer,sizeof (buffer),generative_interval);
-g_debug("generative_interval is : %s",buffer);
-
-
-gtk_label_set_markup (GTK_LABEL (label), "<big>Generative Interval: </big>");
-gtk_grid_attach (GTK_GRID (grid), label, 0, 3, 1, 1);
-//gtk_grid_attach (GTK_GRID (grid), spin_button, 0, 4, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_entry, 0, 4, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_scale, 0, 5, 1, 1);
-//g_value_unset (&val_2);
-
-
-
-//g_value_init (&val_2, G_TYPE_DOUBLE);
-//g_object_get_property (G_OBJECT (tuning_object),"number_of_main_intervals", &val_2);
-//gdouble number_of_main_intervals=g_value_get_double (&val_2);
-adjustment = gtk_adjustment_new (number_of_main_intervals, 1, 1.0e3, 1.0, 5.0, 0.0);
-//spin_button = gtk_spin_button_new (adjustment, 10.0, 0);
-
-buffer[0]=0;
-g_ascii_dtostr (buffer,sizeof (buffer),number_of_main_intervals);
-g_debug("number_of_main_intervals is : %s",buffer);
-
-gtk_entry=gtk_entry_new ();
-gtk_editable_set_text (GTK_EDITABLE(gtk_entry),buffer);
-
-gtk_scale=gtk_scale_new (GTK_ORIENTATION_HORIZONTAL,adjustment);
-
-g_signal_connect (adjustment, "value-changed", G_CALLBACK (tuning_app_window_adjustment_value_changed_int_callback),gtk_entry);
-
-label=gtk_label_new  (NULL);
-gtk_label_set_markup (GTK_LABEL (label), "<big>Number of Main Intervals: </big>");
-gtk_grid_attach (GTK_GRID (grid), label, 0, 6, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_entry, 0, 7, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_scale, 0, 8, 1, 1);
-//gtk_grid_attach (GTK_GRID (grid), spin_button, 0, 7, 1, 1);
-//g_value_unset (&val_2);
-
-
-
-
-//g_value_init (&val_2, G_TYPE_DOUBLE);
-//g_object_get_property (G_OBJECT (tuning_object),"number_of_extended_intervals", &val_2);
-//gdouble number_of_extended_intervals=g_value_get_double (&val_2);
-adjustment = gtk_adjustment_new (number_of_extended_intervals, 0.0, 1.0e9, 1.0, 5.0, 0.0);
-//spin_button = gtk_spin_button_new (adjustment, 1.0, 0);
-
-buffer[0]=0;
-g_ascii_dtostr (buffer,sizeof (buffer),number_of_extended_intervals);
-g_debug("number_of_extended_intervals is : %s",buffer);
-
-gtk_entry=gtk_entry_new ();
-gtk_editable_set_text (GTK_EDITABLE(gtk_entry),buffer);
-
-gtk_scale=gtk_scale_new (GTK_ORIENTATION_HORIZONTAL,adjustment);
-
-g_signal_connect (adjustment, "value-changed", G_CALLBACK (tuning_app_window_adjustment_value_changed_int_callback),gtk_entry);
-
-label=gtk_label_new  (NULL);
-gtk_label_set_markup (GTK_LABEL (label), "<big>Number of Extended Intervals: </big>");
-gtk_grid_attach (GTK_GRID (grid), label, 0, 9, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_entry, 0, 10, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_scale, 0, 11, 1, 1);
-
-//gtk_grid_attach (GTK_GRID (grid), spin_button, 0, 10, 1, 1);
-//g_value_unset (&val_2);
-
-
-
-//g_value_init (&val_2, G_TYPE_DOUBLE);
-//g_object_get_property (G_OBJECT (tuning_object),"total_cent_in_octave", &val_2);
-//gdouble total_cent_in_octave=g_value_get_double (&val_2);
-adjustment = gtk_adjustment_new (total_cent, 0.0, 1.0e5, 10.0, 5.0, 0.0);
-//spin_button = gtk_spin_button_new (adjustment, 1.0, 6);
-
-buffer[0]=0;
-g_ascii_dtostr (buffer,sizeof (buffer),total_cent);
-g_debug("total_cent is : %s",buffer);
-
-gtk_entry=gtk_entry_new ();
-gtk_editable_set_text (GTK_EDITABLE(gtk_entry),buffer);
-
-gtk_scale=gtk_scale_new (GTK_ORIENTATION_HORIZONTAL,adjustment);
-
-g_signal_connect (adjustment, "value-changed", G_CALLBACK (tuning_app_window_adjustment_value_changed_double_callback),gtk_entry);
-
-
-label=gtk_label_new  (NULL);
-gtk_label_set_markup (GTK_LABEL (label), "<big>Total Cent: </big>");
-gtk_grid_attach (GTK_GRID (grid), label, 0, 12, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_entry, 0, 13, 1, 1);
-gtk_grid_attach (GTK_GRID (grid), gtk_scale, 0, 14, 1, 1);
-//gtk_grid_attach (GTK_GRID (grid), spin_button, 0, 12, 1, 1);
-//g_value_unset (&val_2);
-
-
-tuning_app_window_add_limit_fields (GTK_GRID (grid), 15, "Interval Size Convention Lower Limit: ",
-                                    interval_size_convention_lower_limit,
-                                    interval_size_convention_lower_limit_is_set);
-tuning_app_window_add_limit_fields (GTK_GRID (grid), 19, "Interval Size Convention Upper Limit: ",
-                                    interval_size_convention_upper_limit,
-                                    interval_size_convention_upper_limit_is_set);
+/* "tab" is freed together with the tab */
+g_object_set_data_full (G_OBJECT (gtk_main_box), "tuning-tab", tab, tuning_tab_free);
 
 
 gtk_box_append (GTK_BOX(gtk_box),grid);
@@ -785,6 +779,7 @@ gtk_box_append (GTK_BOX(gtk_box),scrolled_window);
 
 
 gtk_box_append (GTK_BOX(gtk_main_box),gtk_box);
+gtk_box_append (GTK_BOX(gtk_main_box),tab->message);
 
 button = gtk_button_new_with_label("Save Tuning");
 
