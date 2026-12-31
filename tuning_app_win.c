@@ -145,6 +145,27 @@ tuning_app_window_init (TuningAppWindow *tuning_app_window)
   }
 
 
+/* Connects one list item of the table with its label */
+typedef struct
+{
+  GPtrArray *cells;      /* own reference to the list of all cells of the tab */
+  GtkWidget *label;
+} Cell;
+
+/* The table deletes a list item, for example because it gets new rows: its label must not be used any
+ * more. GTK calls this function in every version, also if the signal "teardown" does not come. */
+static void
+cell_free (gpointer data)
+{
+  Cell *cell = data;
+
+  g_object_set_data (G_OBJECT (cell->label), "list-item", NULL);
+  g_ptr_array_remove (cell->cells, cell->label);      /* also releases the label */
+  g_ptr_array_unref (cell->cells);
+  g_free (cell);
+}
+
+
 /* The table needs a new cell. The table uses a cell for different rows, so the label must know its
  * list item, which knows the present row. */
 static void
@@ -161,18 +182,13 @@ tuning_app_window_setup_listitem_cb (GtkListItemFactory *factory, GtkListItem *l
   g_signal_connect (click, "released", G_CALLBACK (tuning_app_window_cell_released), tab);
   gtk_widget_add_controller (label, GTK_EVENT_CONTROLLER (click));      /* takes over the gesture */
 
+  Cell *cell = g_new (Cell, 1);
+  cell->cells = g_ptr_array_ref (tab->cells);
+  cell->label = label;
+  g_ptr_array_add (tab->cells, g_object_ref_sink (label));
+  g_object_set_data_full (G_OBJECT (list_item), "cell", cell, cell_free);
+
   gtk_list_item_set_child (list_item, label);
-  g_ptr_array_add (tab->cells, label);
-}
-
-
-/* The table does not need this cell any more. */
-static void
-tuning_app_window_teardown_listitem_cb (GtkListItemFactory *factory G_GNUC_UNUSED, GtkListItem *list_item, gpointer data)
-{
-  TuningTab *tab = data;
-
-  g_ptr_array_remove (tab->cells, gtk_list_item_get_child (list_item));
 }
 
 
@@ -200,7 +216,6 @@ tuning_app_window_add_column (GtkColumnView *column_view,
 
   g_object_set_data (G_OBJECT (factory), "column", GUINT_TO_POINTER (index));
   g_signal_connect (factory, "setup", G_CALLBACK (tuning_app_window_setup_listitem_cb), tab);
-  g_signal_connect (factory, "teardown", G_CALLBACK (tuning_app_window_teardown_listitem_cb), tab);
   g_signal_connect (factory, "bind", G_CALLBACK (tuning_app_window_bind_listitem_cb), tab);
 
   GtkColumnViewColumn *column = gtk_column_view_column_new (title, factory);   /* takes over the factory */
@@ -1035,7 +1050,7 @@ tuning_app_window_mark_cell (TuningTab *tab, GtkWidget *label)
 {
   GtkListItem *list_item = g_object_get_data (G_OBJECT (label), "list-item");
   const guint column = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (label), "column"));
-  const guint row = gtk_list_item_get_position (list_item);
+  const guint row = list_item != NULL ? gtk_list_item_get_position (list_item) : GTK_INVALID_LIST_POSITION;
   const guint id = row == GTK_INVALID_LIST_POSITION ? NO_TONE : tuning_app_window_get_cell_tone (tab, row, column);
 
   tuning_app_window_set_css_class (label, "tuning-cell-selected", id != NO_TONE && tuning_app_window_is_selected (tab, id));
@@ -1197,7 +1212,12 @@ tuning_app_window_cell_released (GtkGestureClick *gesture, gint n_press G_GNUC_U
                                  gdouble y G_GNUC_UNUSED, TuningTab *tab)
 {
   GtkWidget *label = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (gesture));
-  const guint row = gtk_list_item_get_position (g_object_get_data (G_OBJECT (label), "list-item"));
+  GtkListItem *list_item = g_object_get_data (G_OBJECT (label), "list-item");
+
+  if (list_item == NULL)      /* the table does not use this cell any more */
+    return;
+
+  const guint row = gtk_list_item_get_position (list_item);
   const guint id = tuning_app_window_get_cell_tone (tab, row, GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (label), "column")));
 
   if (id != NO_TONE)
@@ -1939,7 +1959,7 @@ TuningTab *tab = g_new0 (TuningTab, 1);
 tab->tuning_object = g_object_ref (tuning_object);
 tab->result = g_object_ref (result);
 tab->selected = g_array_new (FALSE, FALSE, sizeof (guint));
-tab->cells = g_ptr_array_new ();
+tab->cells = g_ptr_array_new_with_free_func (g_object_unref);
 
 for (guint column=0;column<n_titles;column++)
 {
