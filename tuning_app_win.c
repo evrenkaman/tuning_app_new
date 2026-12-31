@@ -1,9 +1,11 @@
 #include <math.h>
 #include <gtk/gtk.h>
 #include "tuning_object.h"
+#include "tuning_grid_object.h"
 #include "tuning_app.h"
 #include "tuning_app_win.h"
 #include "tuning_app_create_tuning_window.h"
+#include "tuning_circle.h"
 
 /* how the numbers in the table are shown: 4 digits after the decimal point */
 #define TABLE_NUMBER_FORMAT "%.4f"
@@ -21,7 +23,12 @@ struct _TuningAppWindow
 
 G_DEFINE_TYPE(TuningAppWindow, tuning_app_window, GTK_TYPE_WINDOW);
 
-#define N_SLIDERS 7
+/* One slider with its first value, for "Reset Tuning" */
+typedef struct
+{
+  GtkAdjustment *adjustment;
+  gdouble        first_value;                    /* its value when the tab was opened */
+} Slider;
 
 /* Everything that belongs to one tab, so that the callbacks can find it. */
 typedef struct
@@ -29,8 +36,15 @@ typedef struct
   TuningObject  *tuning_object;                  /* own reference */
   GListStore    *result;                         /* rows of the table, own reference */
   GtkWidget     *message;                        /* label for errors and "Saved" */
+  GtkWidget     *circle;                         /* the two circles of notes, or the bars */
+  GtkWidget     *circle_message;                 /* label for the values of the clicked note */
+  GtkWidget     *circle_bar_length_box;          /* settings that only bars have */
+  GtkWidget     *circle_titles[2];               /* titles of the settings: downward, upward */
+  GtkWidget     *circle_hide_checks[2];          /* check boxes "Hide ...": downward, upward */
   GtkAdjustment *fundamental_frequency;
-  GtkAdjustment *generative_interval;
+  GPtrArray     *generators;                     /* GtkAdjustment *, the value of each generator */
+  GPtrArray     *step_lowers;                    /* the steps of each generator; an element is NULL */
+  GPtrArray     *step_uppers;                    /* if the generator does not have this step */
   GtkAdjustment *number_of_main_intervals;
   GtkAdjustment *number_of_extended_intervals;
   GtkAdjustment *total_cent;
@@ -40,8 +54,7 @@ typedef struct
   GtkWidget     *upper_limit_enabled;            /* check button */
 
   /* the first configuration, for "Reset Tuning" */
-  GtkAdjustment *sliders[N_SLIDERS];             /* the seven sliders from above */
-  gdouble        first_values[N_SLIDERS];        /* their values when the tab was opened */
+  GArray        *sliders;                        /* Slider, all sliders of the tab */
   gboolean       first_lower_limit_enabled;
   gboolean       first_upper_limit_enabled;
   gboolean       resetting;                      /* TRUE while all values are being reset */
@@ -55,6 +68,10 @@ tuning_tab_free (gpointer data)
 
   g_object_unref (tab->tuning_object);
   g_object_unref (tab->result);
+  g_ptr_array_unref (tab->generators);
+  g_ptr_array_unref (tab->step_lowers);
+  g_ptr_array_unref (tab->step_uppers);
+  g_array_unref (tab->sliders);
   g_free (tab);
 }
 
@@ -317,12 +334,107 @@ tuning_app_window_add_field (GtkGrid     *grid,
 }
 
 
+/* The titles of the table for a tuning with a list of generators. The order is the order of the
+ * texts in tuning_app_window_fill_grid_table(). "%s" is replaced by the symbols from
+ * the config file, see grid_column_title(). */
+static const gchar *grid_column_titles[] = {
+  "In terms of %s before transposition",
+  "In terms of %s after transposition",
+  "Ratio before transposition",
+  "Ratio (decimals)",
+  "Size in cents",
+  "Ascending in terms of %s",
+  "Ascending ratio (decimals)",
+  "Ascending size in cents",
+};
+
+/* Returns the title of one column, e.g. "Ascending in terms of v, w and a". Free it with g_free(). */
+static gchar *
+grid_column_title (TuningObject *tuning_object, guint column)
+{
+  /* the text before and after "%s"; without "%s", there is only one part */
+  gchar **parts = g_strsplit (grid_column_titles[column], "%s", 2);
+
+  const GPtrArray *generators = tuning_grid_object_get_generators (TUNING_GRID_OBJECT (tuning_object));
+  GString *symbols = g_string_new (NULL);
+
+  /* v, w ... and at the end a, as in the names of the intervals */
+  for (guint n = 1; n < generators->len; n++)
+    g_string_append_printf (symbols, "%s%s", n > 1 ? ", " : "",
+                            ((const TuningGenerator *) g_ptr_array_index (generators, n))->symbol);
+  g_string_append_printf (symbols, " and %s",
+                          ((const TuningGenerator *) g_ptr_array_index (generators, 0))->symbol);
+
+  gchar *title = g_strjoinv (symbols->str, parts);      /* puts the symbols between the parts */
+
+  g_strfreev (parts);
+  g_string_free (symbols, TRUE);
+  return title;
+}
+
+/* Adds name, ratio and cents of one interval to a row of the table. Extended intervals get
+ * the mark "(ext)". "with_chain": also adds the name and the ratio before transposition. */
+static void
+append_grid_interval (GtkStringList *row, const TuningGridInterval *interval, gboolean with_chain)
+{
+  gchar buffer[256];
+
+  if (with_chain)
+    gtk_string_list_append (row, interval->chain_name);
+
+  gtk_string_list_take (row, g_strconcat (interval->name, interval->is_extended ? " (ext)" : "", NULL));
+
+  if (with_chain)
+    {
+      /* a long chain gives very large or very small numbers: then e.g. 1.9175e+05 */
+      gboolean is_normal = interval->chain_ratio < 100000.0 && interval->chain_ratio >= 0.001;
+      gtk_string_list_append (row, g_ascii_formatd (buffer, sizeof (buffer),
+                                                    is_normal ? TABLE_NUMBER_FORMAT : "%.4e",
+                                                    interval->chain_ratio));
+    }
+
+  gtk_string_list_append (row, g_ascii_formatd (buffer, sizeof (buffer), TABLE_NUMBER_FORMAT, interval->ratio));
+  gtk_string_list_append (row, g_ascii_formatd (buffer, sizeof (buffer), TABLE_NUMBER_FORMAT, interval->cents));
+}
+
+/* The same as tuning_app_window_fill_table() for a tuning with a list of generators:
+ * first upward (0, 1v ...), then downward (1a, 1a - 1v ...), one row for every interval. */
+static void
+tuning_app_window_fill_grid_table (GListStore *result, TuningGridObject *grid_object)
+{
+  const GPtrArray *intervals = tuning_grid_object_get_intervals (grid_object);
+  const GPtrArray *ascending = tuning_grid_object_get_ascending (grid_object);
+  GPtrArray *rows = g_ptr_array_new_with_free_func (g_object_unref);
+
+  /* both lists have the same groups, so row n is in the same group in both */
+  for (guint n = 0; intervals != NULL && n < intervals->len; n++)
+    {
+      GtkStringList *row = gtk_string_list_new (NULL);
+
+      append_grid_interval (row, g_ptr_array_index (intervals, n), TRUE);
+      append_grid_interval (row, g_ptr_array_index (ascending, n), FALSE);
+
+      g_ptr_array_add (rows, row);
+    }
+
+  /* replace all old rows by the new ones; the table takes its own references */
+  g_list_store_splice (result, 0, g_list_model_get_n_items (G_LIST_MODEL (result)), rows->pdata, rows->len);
+  g_ptr_array_unref (rows);
+}
+
+
 /* Shows the current results of "tuning_object" in the table: first all old rows are
  * removed, then two rows for every interval are added (upward and downward).
  * It can be called again whenever the intervals were calculated again. */
 static void
 tuning_app_window_fill_table (GListStore *result, TuningObject *tuning_object)
 {
+if (TUNING_IS_GRID_OBJECT (tuning_object))      /* a list of generators */
+{
+  tuning_app_window_fill_grid_table (result, TUNING_GRID_OBJECT (tuning_object));
+  return;
+}
+
 guint number_of_main_intervals;
 guint number_of_extended_intervals;
 guint total_number_of_intervals;
@@ -613,8 +725,369 @@ tuning_app_window_show_message (TuningTab *tab, const gchar *text, gboolean is_e
 }
 
 
-/* A value of the tab was changed: calculates the intervals again and updates the table.
- * Audio and visualization can be updated here as well. */
+/* Shows the current results of the tuning on the two circles. The outer circle starts with 0 and
+ * has the upward notes, the inner circle starts with total cent (1a) and has the downward notes.
+ * On a circle, 0 and 1a are the same point, so both are at the top. */
+static void
+tuning_app_window_fill_circle (TuningTab *tab)
+{
+  const gdouble frequency = tuning_object_get_fundamental_frequency (tab->tuning_object);
+  GPtrArray *notes = g_ptr_array_new_with_free_func (tuning_circle_note_free);
+
+  if (TUNING_IS_GRID_OBJECT (tab->tuning_object))
+    {
+      const GPtrArray *intervals = tuning_grid_object_get_intervals (TUNING_GRID_OBJECT (tab->tuning_object));
+
+      TuningCircleNote *first[2] = { NULL, NULL };      /* the notes at the top: upward, downward */
+
+      /* cents = cents_factor * log (ratio), so that one step of a is total cent */
+      const GPtrArray *generators = tuning_grid_object_get_generators (TUNING_GRID_OBJECT (tab->tuning_object));
+      const gdouble cents_factor = tuning_object_get_total_cent (tab->tuning_object)
+                                 / log (((const TuningGenerator *) g_ptr_array_index (generators, 0))->value);
+
+      for (guint n = 0; intervals != NULL && n < intervals->len; n++)
+        {
+          const TuningGridInterval *interval = g_ptr_array_index (intervals, n);
+          const gboolean is_upward = interval->group == TUNING_GRID_UPWARD;
+          gchar *name = g_strconcat (interval->name, interval->is_extended ? " (ext)" : "", NULL);
+          TuningCircleNote *note = tuning_circle_note_new (is_upward, interval->chain_name, name,
+                                                           interval->chain_ratio,
+                                                           cents_factor * log (interval->chain_ratio),
+                                                           interval->ratio, interval->cents,
+                                                           interval->ratio * frequency);
+          TuningCircleNote **top = &first[is_upward ? 0 : 1];
+
+          g_free (name);
+
+          if (interval->is_only_a && *top != NULL)      /* e.g. 2a: the same point as 1a */
+            {
+              tuning_circle_note_add_same_point (*top, note);
+              continue;
+            }
+          if (interval->is_only_a)
+            {
+              *top = note;
+              note->is_first = TRUE;      /* stays at the top in every order */
+            }
+          g_ptr_array_add (notes, note);
+        }
+    }
+  else
+    {
+      gdouble **intervals, **cents, **transposed_intervals, **transposed_cents;
+      GList *names;
+      const guint total = tuning_object_get_number_of_main_intervals (tab->tuning_object)
+                        + tuning_object_get_number_of_extended_intervals (tab->tuning_object);
+
+      g_object_get (tab->tuning_object,
+                    "interval-array", &intervals,
+                    "interval-size-in-cents-array", &cents,
+                    "transposed-interval-array", &transposed_intervals,
+                    "transposed-interval-size-in-cents-array", &transposed_cents,
+                    "name-list-2", &names, NULL);
+
+      /* the names are in the order: upward 0, downward 0, upward 1, downward 1 ... */
+      for (guint n = 0; names != NULL && n < 2 * total; n++, names = names->next)
+        {
+          const guint side = n % 2, i = n / 2;
+
+          /* this calculation stores the size without a sign: a ratio below 1 is negative */
+          const gdouble chain_cents = intervals[side][i] < 1.0 ? -fabs (cents[side][i]) : fabs (cents[side][i]);
+
+          /* this calculation has no name before transposition: upward 2v, downward -2v */
+          gchar *chain_name = i == 0 ? g_strdup ("0") : g_strdup_printf ("%s%uv", side == 0 ? "" : "-", i);
+          TuningCircleNote *note = tuning_circle_note_new (side == 0, chain_name,
+                                                           ((const GString *) names->data)->str,
+                                                           intervals[side][i], chain_cents,
+                                                           transposed_intervals[side][i],
+                                                           transposed_cents[side][i],
+                                                           transposed_intervals[side][i] * frequency);
+          g_free (chain_name);
+          note->is_first = i == 0;      /* the unison stays at the top, also in ascending order */
+          g_ptr_array_add (notes, note);
+        }
+    }
+
+  const guint n_hidden = tuning_circle_set_notes (TUNING_CIRCLE (tab->circle), notes);
+
+  gchar *text = n_hidden > 0 ? g_strdup_printf ("%u more notes have no place in the diagram.", n_hidden)
+                             : g_strdup ("Click a note to see all its values.");
+  gtk_label_set_text (GTK_LABEL (tab->circle_message), text);
+  g_free (text);
+}
+
+
+/* A button of the circles was clicked: shows all values. The note can also be played here later. */
+static void
+tuning_app_window_note_clicked (TuningCircle *circle G_GNUC_UNUSED, const TuningCircleNote *note, TuningTab *tab)
+{
+  GString *text = g_string_new (NULL);
+
+  /* all notes on this button, e.g. 1a and 2a */
+  for (; note != NULL; note = note->same_point)
+    g_string_append_printf (text, "%s%s\n%s\n\nName before transposition: %s\nRatio before transposition: %.6g\nRatio: %.6f\n"
+                            "Size in cents before transposition: %.4f\nSize in cents: %.4f\n"
+                            "Frequency before transposition: %.7g Hz\nFrequency: %.4f Hz",
+                            text->len > 0 ? "\n\n" : "",
+                            note->name, note->is_upward ? "upward" : "downward",
+                            note->chain_name, note->chain_ratio, note->ratio, note->chain_cents, note->cents,
+                            note->chain_frequency, note->frequency);
+
+  gtk_label_set_text (GTK_LABEL (tab->circle_message), text->str);
+  g_string_free (text, TRUE);
+}
+
+
+/* One of the check boxes was changed: writes the checked values on the buttons. Every check box
+ * knows its value (TuningCircleShow). */
+static void
+tuning_app_window_circle_check_toggled (GtkWidget *check, TuningTab *tab)
+{
+  TuningCircleShow show = 0;
+
+  for (GtkWidget *child = gtk_widget_get_first_child (gtk_widget_get_parent (check)); child != NULL;
+       child = gtk_widget_get_next_sibling (child))
+    if (GTK_IS_CHECK_BUTTON (child) && gtk_check_button_get_active (GTK_CHECK_BUTTON (child)))
+      show |= GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (child), "show"));
+
+  tuning_circle_set_show (TUNING_CIRCLE (tab->circle), show);
+}
+
+
+/* Another order was chosen for one circle. The texts of the list are in the same order as the
+ * values of TuningCircleOrder, so the number of the chosen text is the value. */
+static void
+tuning_app_window_circle_order_changed (GtkDropDown *drop_down, GParamSpec *pspec G_GNUC_UNUSED, TuningTab *tab)
+{
+  gboolean upward = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (drop_down), "upward"));
+
+  tuning_circle_set_order (TUNING_CIRCLE (tab->circle), upward,
+                           (TuningCircleOrder) gtk_drop_down_get_selected (drop_down));
+}
+
+
+/* "Hide outer circle" or "Hide inner circle" was changed. */
+static void
+tuning_app_window_circle_hide_toggled (GtkCheckButton *check, TuningTab *tab)
+{
+  gboolean upward = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (check), "upward"));
+
+  tuning_circle_set_hidden (TUNING_CIRCLE (tab->circle), upward, gtk_check_button_get_active (check));
+}
+
+
+/* The settings are the same for circles and bars, only their titles are different. */
+static void
+tuning_app_window_update_circle_titles (TuningTab *tab, TuningCircleView view)
+{
+  const guint is_bars = view == TUNING_CIRCLE_VIEW_CIRCLES ? 0 : 1;
+  static const gchar *titles[2][2] = {           /* [is_bars][upward] */
+    { "Inner circle (downward):", "Outer circle (upward):" },
+    { "Downward bars:",           "Upward bars:"           },
+  };
+  static const gchar *hide_titles[2][2] = {
+    { "Hide inner circle",  "Hide outer circle" },
+    { "Hide downward bars", "Hide upward bars"  },
+  };
+
+  for (guint upward = 0; upward < 2; upward++)
+    {
+      gtk_label_set_text (GTK_LABEL (tab->circle_titles[upward]), titles[is_bars][upward]);
+      gtk_check_button_set_label (GTK_CHECK_BUTTON (tab->circle_hide_checks[upward]), hide_titles[is_bars][upward]);
+    }
+
+  gtk_widget_set_visible (tab->circle_bar_length_box, is_bars);
+}
+
+
+/* Circles, vertical or horizontal bars were chosen. The texts are in the same order as the values of TuningCircleView. */
+static void
+tuning_app_window_circle_view_changed (GtkDropDown *drop_down, GParamSpec *pspec G_GNUC_UNUSED, TuningTab *tab)
+{
+  const TuningCircleView view = (TuningCircleView) gtk_drop_down_get_selected (drop_down);
+
+  tuning_circle_set_view (TUNING_CIRCLE (tab->circle), view);
+  tuning_app_window_update_circle_titles (tab, view);
+}
+
+
+/* Another length of the bars was chosen. The texts are in the same order as the values of
+ * TuningCircleBarLength. */
+static void
+tuning_app_window_circle_bar_length_changed (GtkDropDown *drop_down, GParamSpec *pspec G_GNUC_UNUSED, TuningTab *tab)
+{
+  tuning_circle_set_bar_length (TUNING_CIRCLE (tab->circle),
+                                (TuningCircleBarLength) gtk_drop_down_get_selected (drop_down));
+}
+
+
+/* Adds the settings of one circle: a title, the list "By steps", "Ascending", "Descending" and a
+ * check box to hide the circle. tuning_app_window_update_circle_titles() sets the titles. */
+static void
+tuning_app_window_add_circle_settings (TuningTab *tab, GtkBox *box, gboolean upward)
+{
+  static const gchar *orders[] = { "By steps", "Ascending", "Descending", NULL };
+  GtkWidget *label = gtk_label_new (NULL);
+  GtkWidget *drop_down = gtk_drop_down_new_from_strings (orders);
+
+  gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+  g_object_set_data (G_OBJECT (drop_down), "upward", GINT_TO_POINTER (upward));
+  g_signal_connect (drop_down, "notify::selected", G_CALLBACK (tuning_app_window_circle_order_changed), tab);
+
+  GtkWidget *hide_check = gtk_check_button_new_with_label (NULL);
+  g_object_set_data (G_OBJECT (hide_check), "upward", GINT_TO_POINTER (upward));
+  g_signal_connect (hide_check, "toggled", G_CALLBACK (tuning_app_window_circle_hide_toggled), tab);
+
+  gtk_box_append (box, label);
+  gtk_box_append (box, drop_down);
+  gtk_box_append (box, hide_check);
+  tab->circle_titles[upward ? 1 : 0] = label;
+  tab->circle_hide_checks[upward ? 1 : 0] = hide_check;
+}
+
+
+/* Creates the page "Circles / Bars": the two circles or the bars, and next to them the settings. */
+static GtkWidget *
+tuning_app_window_create_circle_page (TuningTab *tab)
+{
+  static const struct { const gchar *title; TuningCircleShow show; gboolean is_active; } checks[] = {
+    { "Name before transposition",     TUNING_CIRCLE_SHOW_CHAIN_NAME,      FALSE },
+    { "Name",                          TUNING_CIRCLE_SHOW_NAME,            TRUE  },
+    { "Ratio before transposition",    TUNING_CIRCLE_SHOW_CHAIN_RATIO,     FALSE },
+    { "Ratio",                         TUNING_CIRCLE_SHOW_RATIO,           FALSE },
+    { "Cents before transposition",    TUNING_CIRCLE_SHOW_CHAIN_CENTS,     FALSE },
+    { "Size in cents",                 TUNING_CIRCLE_SHOW_CENTS,           TRUE  },
+    { "Frequency before transposition",TUNING_CIRCLE_SHOW_CHAIN_FREQUENCY, FALSE },
+    { "Frequency",                     TUNING_CIRCLE_SHOW_FREQUENCY,       FALSE },
+  };
+  GtkWidget *page = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
+  GtkWidget *scrolled_window = gtk_scrolled_window_new ();
+  GtkWidget *side = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);
+
+  /* many notes need large circles, which can be scrolled */
+  tab->circle = tuning_circle_new ();
+  g_signal_connect (tab->circle, "note-clicked", G_CALLBACK (tuning_app_window_note_clicked), tab);
+  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), tab->circle);
+  gtk_widget_set_hexpand (scrolled_window, TRUE);
+  gtk_widget_set_vexpand (scrolled_window, TRUE);
+  gtk_box_append (GTK_BOX (page), scrolled_window);
+
+  static const gchar *views[] = { "Circles", "Bars (vertical)", "Bars (horizontal)", NULL };
+  GtkWidget *view_title = gtk_label_new ("Show as:");
+  GtkWidget *view_drop_down = gtk_drop_down_new_from_strings (views);
+  gtk_label_set_xalign (GTK_LABEL (view_title), 0.0);
+  g_signal_connect (view_drop_down, "notify::selected", G_CALLBACK (tuning_app_window_circle_view_changed), tab);
+  gtk_box_append (GTK_BOX (side), view_title);
+  gtk_box_append (GTK_BOX (side), view_drop_down);
+
+  /* only visible for bars, see tuning_app_window_update_circle_titles() */
+  static const gchar *bar_lengths[] = { "Cents after transposition", "Cents before transposition", NULL };
+  GtkWidget *length_title = gtk_label_new ("Length of the bars:");
+  GtkWidget *length_drop_down = gtk_drop_down_new_from_strings (bar_lengths);
+  gtk_label_set_xalign (GTK_LABEL (length_title), 0.0);
+  g_signal_connect (length_drop_down, "notify::selected", G_CALLBACK (tuning_app_window_circle_bar_length_changed), tab);
+  tab->circle_bar_length_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);
+  gtk_box_append (GTK_BOX (tab->circle_bar_length_box), length_title);
+  gtk_box_append (GTK_BOX (tab->circle_bar_length_box), length_drop_down);
+  gtk_box_append (GTK_BOX (side), tab->circle_bar_length_box);
+
+  tuning_app_window_add_circle_settings (tab, GTK_BOX (side), TRUE);
+  tuning_app_window_add_circle_settings (tab, GTK_BOX (side), FALSE);
+  tuning_app_window_update_circle_titles (tab, TUNING_CIRCLE_VIEW_CIRCLES);
+
+  GtkWidget *show_title = gtk_label_new ("Show on the buttons:");
+  gtk_label_set_xalign (GTK_LABEL (show_title), 0.0);
+  gtk_widget_set_margin_top (show_title, 10);
+  gtk_box_append (GTK_BOX (side), show_title);
+  for (guint n = 0; n < G_N_ELEMENTS (checks); n++)
+    {
+      GtkWidget *check = gtk_check_button_new_with_label (checks[n].title);
+
+      gtk_check_button_set_active (GTK_CHECK_BUTTON (check), checks[n].is_active);
+      g_object_set_data (G_OBJECT (check), "show", GUINT_TO_POINTER (checks[n].show));
+      g_signal_connect (check, "toggled", G_CALLBACK (tuning_app_window_circle_check_toggled), tab);
+      gtk_box_append (GTK_BOX (side), check);
+    }
+
+  tab->circle_message = gtk_label_new ("");
+  gtk_label_set_wrap (GTK_LABEL (tab->circle_message), TRUE);
+  gtk_label_set_xalign (GTK_LABEL (tab->circle_message), 0.0);
+  gtk_label_set_selectable (GTK_LABEL (tab->circle_message), TRUE);      /* the values can be copied */
+  gtk_widget_set_margin_top (tab->circle_message, 20);
+  gtk_box_append (GTK_BOX (side), tab->circle_message);
+
+  gtk_widget_set_size_request (side, 230, -1);      /* the circles must not move when the text changes */
+
+  /* on small screens, the settings and the values of a note can be scrolled */
+  GtkWidget *side_scrolled_window = gtk_scrolled_window_new ();
+  gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (side_scrolled_window), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (side_scrolled_window), side);
+  gtk_box_append (GTK_BOX (page), side_scrolled_window);
+  return page;
+}
+
+
+/* The colors of the notes: blue for upward, orange for downward. */
+static void
+tuning_app_window_load_circle_colors (void)
+{
+  static gboolean is_loaded = FALSE;
+
+  if (is_loaded)
+    return;
+  is_loaded = TRUE;
+
+  GtkCssProvider *provider = gtk_css_provider_new ();
+  const gchar *css =
+    ".tuning-note { padding: 3px 7px; min-width: 24px; min-height: 20px; background-image: none; font-size: 90%; }"
+    ".tuning-note-up { background-color: #cfe2f7; color: #10304f; }"
+    ".tuning-note-up:hover { background-color: #aecdf0; }"
+    ".tuning-note-down { background-color: #fbe3c8; color: #4f3010; }"
+    ".tuning-note-down:hover { background-color: #f5cb9b; }";
+
+#if GTK_CHECK_VERSION (4, 12, 0)
+  gtk_css_provider_load_from_string (provider, css);
+#else
+  gtk_css_provider_load_from_data (provider, css, -1);      /* the old name of the function */
+#endif
+  gtk_style_context_add_provider_for_display (gdk_display_get_default (), GTK_STYLE_PROVIDER (provider),
+                                              GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  g_object_unref (provider);
+}
+
+
+/* Writes the values of the generator sliders into the tuning object. */
+static void
+tuning_app_window_update_generators (TuningTab *tab)
+{
+  for (guint n = 0; n < tab->generators->len; n++)
+    {
+      gdouble value = gtk_adjustment_get_value (g_ptr_array_index (tab->generators, n));
+
+      if (TUNING_IS_GRID_OBJECT (tab->tuning_object))
+        tuning_grid_object_set_generator_value (TUNING_GRID_OBJECT (tab->tuning_object), n, value);
+      else                                       /* a plain number: only one generator */
+        g_object_set (tab->tuning_object, "generative-interval", value, NULL);
+    }
+
+  /* a plain number has no steps: then the lists are empty */
+  for (guint n = 0; n < tab->step_lowers->len; n++)
+    {
+      GtkAdjustment *lower = g_ptr_array_index (tab->step_lowers, n);
+      GtkAdjustment *upper = g_ptr_array_index (tab->step_uppers, n);
+
+      if (lower != NULL)
+        tuning_grid_object_set_step_lower (TUNING_GRID_OBJECT (tab->tuning_object), n,
+                                           (gint) gtk_adjustment_get_value (lower));
+      if (upper != NULL)
+        tuning_grid_object_set_step_upper (TUNING_GRID_OBJECT (tab->tuning_object), n,
+                                           (gint) gtk_adjustment_get_value (upper));
+    }
+}
+
+
+/* A value of the tab was changed: calculates the intervals again and updates the table and the
+ * circles. Audio can be updated here as well. */
 static void
 tuning_app_window_update_tuning (TuningTab *tab)
 {
@@ -625,7 +1098,6 @@ tuning_app_window_update_tuning (TuningTab *tab)
 
   g_object_set (tab->tuning_object,
                 "fundamental-frequency", gtk_adjustment_get_value (tab->fundamental_frequency),
-                "generative-interval", gtk_adjustment_get_value (tab->generative_interval),
                 "number-of-main-intervals", (guint) gtk_adjustment_get_value (tab->number_of_main_intervals),
                 "number-of-extended-intervals", (guint) gtk_adjustment_get_value (tab->number_of_extended_intervals),
                 "total-cent", gtk_adjustment_get_value (tab->total_cent),
@@ -636,6 +1108,7 @@ tuning_app_window_update_tuning (TuningTab *tab)
                 "interval-size-convention-upper-limit-is-set",
                 gtk_check_button_get_active (GTK_CHECK_BUTTON (tab->upper_limit_enabled)),
                 NULL);
+  tuning_app_window_update_generators (tab);
 
   if (!tuning_object_calculate_intervals (tab->tuning_object, &error))
     {
@@ -649,6 +1122,7 @@ tuning_app_window_update_tuning (TuningTab *tab)
   tab->has_error = FALSE;
   tuning_app_window_show_message (tab, "", FALSE);
   tuning_app_window_fill_table (tab->result, tab->tuning_object);
+  tuning_app_window_fill_circle (tab);
 }
 
 
@@ -726,17 +1200,52 @@ on_tuning_app_window_reset_tuning_button_clicked (GtkWidget *widget G_GNUC_UNUSE
   TuningTab *tab = data;
 
   tab->resetting = TRUE;
-  for (guint a = 0; a < N_SLIDERS; a++)
+  for (guint n = 0; n < tab->sliders->len; n++)
     {
-      gtk_adjustment_set_value (tab->sliders[a], tab->first_values[a]);
+      const Slider *slider = &g_array_index (tab->sliders, Slider, n);
+
+      gtk_adjustment_set_value (slider->adjustment, slider->first_value);
       /* also corrects an entry field with a typed number that was not confirmed with Enter */
-      g_signal_emit_by_name (tab->sliders[a], "value-changed");
+      g_signal_emit_by_name (slider->adjustment, "value-changed");
     }
   gtk_check_button_set_active (GTK_CHECK_BUTTON (tab->lower_limit_enabled), tab->first_lower_limit_enabled);
   gtk_check_button_set_active (GTK_CHECK_BUTTON (tab->upper_limit_enabled), tab->first_upper_limit_enabled);
   tab->resetting = FALSE;
 
   tuning_app_window_update_tuning (tab);
+}
+
+
+/* From now on, every change of this slider updates the table. Its first value is remembered for
+ * "Reset Tuning". NULL (a step that is not set) is ignored. */
+static void
+tuning_app_window_connect_slider (TuningTab *tab, GtkAdjustment *adjustment)
+{
+  if (adjustment == NULL)
+    return;
+
+  const Slider slider = { adjustment, gtk_adjustment_get_value (adjustment) };
+
+  g_array_append_val (tab->sliders, slider);
+  g_signal_connect_swapped (adjustment, "value-changed", G_CALLBACK (tuning_app_window_update_tuning), tab);
+}
+
+
+/* Adds the slider "Step Lower" or "Step Upper" of one generator at "*row" and moves "*row" on.
+ * Returns NULL and adds nothing if the generator does not have this step. */
+static GtkAdjustment *
+tuning_app_window_add_step (GtkGrid *grid, gint *row, const gchar *title, const gchar *symbol,
+                            gboolean is_set, gint step)
+{
+  if (!is_set)
+    return NULL;
+
+  gchar *full_title = g_strdup_printf ("%s of %s: ", title, symbol);
+  GtkAdjustment *adjustment = tuning_app_window_add_field (grid, *row, full_title, step, -20.0, 20.0, 0, NULL);
+
+  g_free (full_title);
+  *row += 3;
+  return adjustment;
 }
 
 
@@ -837,10 +1346,17 @@ const gchar *column_titles[] = {
   "Ascending transposed size in cents",
 };
 
-for (guint column=0;column<G_N_ELEMENTS (column_titles);column++)
+gboolean is_grid = TUNING_IS_GRID_OBJECT (tuning_object);      /* a list of generators, a, v ... */
+guint n_titles = is_grid ? G_N_ELEMENTS (grid_column_titles) : G_N_ELEMENTS (column_titles);
+
+for (guint column=0;column<n_titles;column++)
+{
+  gchar *title = is_grid ? grid_column_title (tuning_object, column) : g_strdup (column_titles[column]);
   tuning_app_window_add_column (GTK_COLUMN_VIEW(tuning_object_data_string_column_view),
-                                column_titles[column],
+                                title,
                                 column);
+  g_free (title);
+}
 
 
 tuning_app_window_fill_table (result, tuning_object);
@@ -861,21 +1377,57 @@ gtk_column_view_set_show_column_separators (
 TuningTab *tab = g_new0 (TuningTab, 1);
 tab->tuning_object = g_object_ref (tuning_object);
 tab->result = g_object_ref (result);
+tab->generators = g_ptr_array_new ();
+tab->step_lowers = g_ptr_array_new ();
+tab->step_uppers = g_ptr_array_new ();
+tab->sliders = g_array_new (FALSE, FALSE, sizeof (Slider));
 
-tab->fundamental_frequency = tuning_app_window_add_field (GTK_GRID (grid), 0,
+gint row = 0;
+tab->fundamental_frequency = tuning_app_window_add_field (GTK_GRID (grid), row,
   "Fundamental Frequency: ", fundamental_frequency, 1.0, 2000.0, 4, NULL);
-tab->generative_interval = tuning_app_window_add_field (GTK_GRID (grid), 3,
-  "Generative Interval: ", generative_interval, 1.0, 4.0, 4, NULL);
-tab->number_of_main_intervals = tuning_app_window_add_field (GTK_GRID (grid), 6,
+row += 3;
+
+if (is_grid)
+{
+  const GPtrArray *generators = tuning_grid_object_get_generators (TUNING_GRID_OBJECT (tuning_object));
+
+  for (guint n = 0; n < generators->len; n++)
+  {
+    const TuningGenerator *generator = g_ptr_array_index (generators, n);
+    gchar *title = g_strdup_printf ("Generator %s: ", generator->symbol);
+
+    g_ptr_array_add (tab->generators, tuning_app_window_add_field (GTK_GRID (grid), row, title,
+      generator->value, n == 0 ? 1.01 : 1.0, 4.0, 4, NULL));      /* the first one, a, must be > 1 */
+    row += 3;
+    g_free (title);
+
+    g_ptr_array_add (tab->step_lowers, tuning_app_window_add_step (GTK_GRID (grid), &row, "Step Lower",
+      generator->symbol, generator->step_lower_is_set, generator->step_lower));
+    g_ptr_array_add (tab->step_uppers, tuning_app_window_add_step (GTK_GRID (grid), &row, "Step Upper",
+      generator->symbol, generator->step_upper_is_set, generator->step_upper));
+  }
+}
+else
+{
+  g_ptr_array_add (tab->generators, tuning_app_window_add_field (GTK_GRID (grid), row,
+    "Generative Interval: ", generative_interval, 1.0, 4.0, 4, NULL));
+  row += 3;
+}
+
+tab->number_of_main_intervals = tuning_app_window_add_field (GTK_GRID (grid), row,
   "Number of Main Intervals: ", number_of_main_intervals, 1.0, 100.0, 0, NULL);
-tab->number_of_extended_intervals = tuning_app_window_add_field (GTK_GRID (grid), 9,
+row += 3;
+tab->number_of_extended_intervals = tuning_app_window_add_field (GTK_GRID (grid), row,
   "Number of Extended Intervals: ", number_of_extended_intervals, 0.0, 100.0, 0, NULL);
-tab->total_cent = tuning_app_window_add_field (GTK_GRID (grid), 12,
-  "Total Cent: ", total_cent, 1.0, 2400.0, 4, NULL);
-tab->lower_limit = tuning_app_window_add_field (GTK_GRID (grid), 15,
+row += 3;
+tab->total_cent = tuning_app_window_add_field (GTK_GRID (grid), row,
+  "Total Cent: ", total_cent, 1.0, 1e5, 4, NULL);
+row += 3;
+tab->lower_limit = tuning_app_window_add_field (GTK_GRID (grid), row,
   "Interval Size Convention Lower Limit: ", interval_size_convention_lower_limit, 0.1, 4.0, 4,
   &tab->lower_limit_enabled);
-tab->upper_limit = tuning_app_window_add_field (GTK_GRID (grid), 19,
+row += 4;      /* one row more for "Enabled" */
+tab->upper_limit = tuning_app_window_add_field (GTK_GRID (grid), row,
   "Interval Size Convention Upper Limit: ", interval_size_convention_upper_limit, 0.1, 4.0, 4,
   &tab->upper_limit_enabled);
 
@@ -888,17 +1440,19 @@ gtk_label_set_wrap (GTK_LABEL (tab->message), TRUE);      /* a long path must no
 gtk_label_set_wrap_mode (GTK_LABEL (tab->message), PANGO_WRAP_WORD_CHAR);
 
 /* from now on, every change updates the table */
-GtkAdjustment *adjustments[N_SLIDERS] = {
-  tab->fundamental_frequency, tab->generative_interval, tab->number_of_main_intervals,
-  tab->number_of_extended_intervals, tab->total_cent, tab->lower_limit, tab->upper_limit,
-};
-for (guint a=0;a<N_SLIDERS;a++)
+tuning_app_window_connect_slider (tab, tab->fundamental_frequency);
+for (guint n = 0; n < tab->generators->len; n++)
+  tuning_app_window_connect_slider (tab, g_ptr_array_index (tab->generators, n));
+for (guint n = 0; n < tab->step_lowers->len; n++)
 {
-  /* remember the first configuration for "Reset Tuning" */
-  tab->sliders[a] = adjustments[a];
-  tab->first_values[a] = gtk_adjustment_get_value (adjustments[a]);
-  g_signal_connect_swapped (adjustments[a], "value-changed", G_CALLBACK (tuning_app_window_update_tuning), tab);
+  tuning_app_window_connect_slider (tab, g_ptr_array_index (tab->step_lowers, n));
+  tuning_app_window_connect_slider (tab, g_ptr_array_index (tab->step_uppers, n));
 }
+tuning_app_window_connect_slider (tab, tab->number_of_main_intervals);
+tuning_app_window_connect_slider (tab, tab->number_of_extended_intervals);
+tuning_app_window_connect_slider (tab, tab->total_cent);
+tuning_app_window_connect_slider (tab, tab->lower_limit);
+tuning_app_window_connect_slider (tab, tab->upper_limit);
 tab->first_lower_limit_enabled = interval_size_convention_lower_limit_is_set;
 tab->first_upper_limit_enabled = interval_size_convention_upper_limit_is_set;
 g_signal_connect_swapped (tab->lower_limit_enabled, "toggled", G_CALLBACK (tuning_app_window_update_tuning), tab);
@@ -919,7 +1473,19 @@ gtk_box_append (GTK_BOX(gtk_box),grid_scrolled_window);
 
 gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW (scrolled_window), tuning_object_data_string_column_view);
 
-gtk_box_append (GTK_BOX(gtk_box),scrolled_window);
+/* two pages: "Table" and "Circles"; the buttons above them change the page */
+GtkWidget *pages = gtk_stack_new ();
+GtkWidget *pages_switcher = gtk_stack_switcher_new ();
+GtkWidget *pages_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);
+tuning_app_window_load_circle_colors ();
+gtk_stack_add_titled (GTK_STACK(pages), scrolled_window, "table", "Table");
+gtk_stack_add_titled (GTK_STACK(pages), tuning_app_window_create_circle_page (tab), "circles", "Circles / Bars");
+gtk_stack_switcher_set_stack (GTK_STACK_SWITCHER(pages_switcher), GTK_STACK(pages));
+gtk_widget_set_halign (pages_switcher, GTK_ALIGN_CENTER);
+gtk_box_append (GTK_BOX(pages_box), pages_switcher);
+gtk_box_append (GTK_BOX(pages_box), pages);
+gtk_box_append (GTK_BOX(gtk_box), pages_box);
+tuning_app_window_fill_circle (tab);
 
 
 gtk_box_append (GTK_BOX(gtk_main_box),gtk_box);
@@ -952,14 +1518,26 @@ gtk_box_append (GTK_BOX(gtk_save_cancel_tuning_button_box),button);
 
 gtk_box_append (GTK_BOX(gtk_main_box),gtk_save_cancel_tuning_button_box);
 
+/* The number of the tab must be unique. If tunings were cancelled, "i" can already be used
+ * by another tab: then take the next free number. */
+GtkStack *stack = GTK_STACK(tuning_app_window->tuning_app_window_stack);
 gchar *str_1 = g_strdup_printf("%u", i);
+while (gtk_stack_get_child_by_name (stack, str_1) != NULL)
+{
+  g_free (str_1);
+  i++;
+  str_1 = g_strdup_printf("%u", i);
+}
 gchar *str_2 = " ";
 gchar *result_str = g_strconcat(tuning_object_name,str_2, str_1, NULL);
-gtk_stack_add_titled (GTK_STACK(TUNING_APP_WINDOW(tuning_app_window)->tuning_app_window_stack),
+gtk_stack_add_titled (stack,
  gtk_main_box,
  str_1,
  result_str
 );
+
+/* show the new tab */
+gtk_stack_set_visible_child (stack, gtk_main_box);
 
 /* the stack has its own copies of the texts; str_2 is fixed text and must not be freed */
 g_free(str_1);
@@ -1009,6 +1587,11 @@ tuning_object=g_ptr_array_index(tuning_object_array,i);
 tuning_app_window_add_window_stack(tuning_app_window,tuning_object,i+1);
 
 }
+
+/* at the start, show the first tuning */
+GtkWidget *first_tab = gtk_widget_get_first_child (tuning_app_window->tuning_app_window_stack);
+if (first_tab != NULL)
+  gtk_stack_set_visible_child (GTK_STACK(tuning_app_window->tuning_app_window_stack), first_tab);
 
 /* g_object_get() gave us our own references: release them */
 if (tuning_object_array != NULL)
