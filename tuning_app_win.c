@@ -6,6 +6,9 @@
 #include "tuning_app_win.h"
 #include "tuning_app_create_tuning_window.h"
 #include "tuning_circle.h"
+#include "tuning_bars.h"
+#include "tuning_monochord.h"
+#include "tuning_sound.h"
 
 /* how the numbers in the table are shown: 4 digits after the decimal point */
 #define TABLE_NUMBER_FORMAT "%.4f"
@@ -36,11 +39,28 @@ typedef struct
   TuningObject  *tuning_object;                  /* own reference */
   GListStore    *result;                         /* rows of the table, own reference */
   GtkWidget     *message;                        /* label for errors and "Saved" */
-  GtkWidget     *circle;                         /* the two circles of notes, or the bars */
+  GtkWidget     *circle;                         /* page "Circles / Bars": the two circles of notes */
+  GtkWidget     *bars;                           /* or the bars, only one of them is visible */
+  guint          diagram;                        /* which one, e.g. DIAGRAM_CIRCLES */
   GtkWidget     *circle_message;                 /* label for the values of the clicked note */
   GtkWidget     *circle_bar_length_box;          /* settings that only bars have */
   GtkWidget     *circle_titles[2];               /* titles of the settings: downward, upward */
   GtkWidget     *circle_hide_checks[2];          /* check boxes "Hide ...": downward, upward */
+  GtkWidget     *monochord;                      /* page "Monochord": the two strings */
+  GtkWidget     *monochord_message;              /* label for the values of the clicked note */
+
+  /* sound */
+  GArray        *selected;                       /* guint, the selected tones, see get_tone_id() */
+  GPtrArray     *cells;                          /* GtkLabel *, all cells of the table that exist now */
+  GtkWidget     *play_button;                    /* toggle button */
+  GtkWidget     *overtones_list;
+  GtkWidget     *volume;
+  GtkWidget     *sound_label;                    /* shows the selected tones and the beats */
+  GtkWidget     *cursor_check;                   /* check box "Listen to the cursor" of the monochord */
+  gint           cursor_string;                  /* the cursor that is heard: 1 upward, -1 downward, 0 none */
+  gboolean       bars_before;                    /* TRUE: this diagram shows the notes before transposition */
+  gboolean       monochord_before;
+
   GtkAdjustment *fundamental_frequency;
   GPtrArray     *generators;                     /* GtkAdjustment *, the value of each generator */
   GPtrArray     *step_lowers;                    /* the steps of each generator; an element is NULL */
@@ -61,11 +81,21 @@ typedef struct
   gboolean       has_error;                      /* TRUE if the current values cannot be calculated */
 } TuningTab;
 
+/* There is only one sound card for all tabs. It is opened when something is played for the first time. */
+static TuningSound *sound = NULL;
+static TuningTab *sound_owner = NULL;      /* the tab that is heard now, or NULL */
+
+/* see "sound" below */
+static void tuning_app_window_mark_cell (TuningTab *tab, GtkWidget *label);
+static void tuning_app_window_cell_released (GtkGestureClick *gesture, gint n_press, gdouble x, gdouble y, TuningTab *tab);
+
 static void
 tuning_tab_free (gpointer data)
 {
   TuningTab *tab = data;
 
+  g_array_unref (tab->selected);
+  g_ptr_array_unref (tab->cells);
   g_object_unref (tab->tuning_object);
   g_object_unref (tab->result);
   g_ptr_array_unref (tab->generators);
@@ -83,6 +113,8 @@ tuning_app_window_dispose (GObject *object)
  // gtk_widget_dispose_template (GTK_WIDGET (object), MACHINE_LEARNING_APP_EDIT_TARGET_DATA_WINDOW);
   
   G_OBJECT_CLASS (tuning_app_window_parent_class)->dispose (object);
+
+  g_clear_pointer (&sound, tuning_sound_free);      /* closes the sound card */
   g_debug("tuning_app_window_dispose");  
 }
 
@@ -113,33 +145,47 @@ tuning_app_window_init (TuningAppWindow *tuning_app_window)
   }
 
 
+/* The table needs a new cell. The table uses a cell for different rows, so the label must know its
+ * list item, which knows the present row. */
 static void
-tuning_app_window_setup_listitem_cb (GtkListItemFactory *factory,
-                   GtkListItem        *list_item,gpointer data)
+tuning_app_window_setup_listitem_cb (GtkListItemFactory *factory, GtkListItem *list_item, gpointer data)
 {
-  
- // g_print("This is machine_learning_app_edit_target_data_setup_listitem_cb\n");
-  //GtkWidget *grid;
-  
-  
+  TuningTab *tab = data;
   GtkWidget *label = gtk_label_new ("");
+  GtkGesture *click = gtk_gesture_click_new ();
+
+  g_object_set_data (G_OBJECT (label), "list-item", list_item);
+  g_object_set_data (G_OBJECT (label), "column", g_object_get_data (G_OBJECT (factory), "column"));
+  gtk_widget_add_css_class (label, "tuning-cell");
+  gtk_widget_set_hexpand (label, TRUE);      /* the whole cell can be clicked, not only the text */
+  g_signal_connect (click, "released", G_CALLBACK (tuning_app_window_cell_released), tab);
+  gtk_widget_add_controller (label, GTK_EVENT_CONTROLLER (click));      /* takes over the gesture */
+
   gtk_list_item_set_child (list_item, label);
-  
+  g_ptr_array_add (tab->cells, label);
 }
 
 
-
-
+/* The table does not need this cell any more. */
 static void
-tuning_app_window_bind_listitem_cb (GtkListItemFactory *factory,
-                  GtkListItem        *list_item,gpointer data)
+tuning_app_window_teardown_listitem_cb (GtkListItemFactory *factory G_GNUC_UNUSED, GtkListItem *list_item, gpointer data)
 {
-  //g_print("This is machine_learning_app_edit_target_data_bind_listitem_cb\n");
-  //g_print("GPOINTER_TO_UINT(data) is %d\n",GPOINTER_TO_UINT(data));
-  GtkWidget *label;
-  label = gtk_list_item_get_child (list_item);
-  gtk_label_set_label (GTK_LABEL (label),
-                       gtk_string_list_get_string (gtk_list_item_get_item (list_item),GPOINTER_TO_UINT(data))); 
+  TuningTab *tab = data;
+
+  g_ptr_array_remove (tab->cells, gtk_list_item_get_child (list_item));
+}
+
+
+/* The cell gets a row: shows its text. */
+static void
+tuning_app_window_bind_listitem_cb (GtkListItemFactory *factory, GtkListItem *list_item, gpointer data)
+{
+  TuningTab *tab = data;
+  GtkWidget *label = gtk_list_item_get_child (list_item);
+  const guint column = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (factory), "column"));
+
+  gtk_label_set_label (GTK_LABEL (label), gtk_string_list_get_string (gtk_list_item_get_item (list_item), column));
+  tuning_app_window_mark_cell (tab, label);
 }
 
 
@@ -147,12 +193,15 @@ tuning_app_window_bind_listitem_cb (GtkListItemFactory *factory,
 static void
 tuning_app_window_add_column (GtkColumnView *column_view,
                               const gchar   *title,
-                              guint          index)
+                              guint          index,
+                              TuningTab     *tab)
 {
   GtkListItemFactory *factory = gtk_signal_list_item_factory_new ();
 
-  g_signal_connect (factory, "setup", G_CALLBACK (tuning_app_window_setup_listitem_cb), NULL);
-  g_signal_connect (factory, "bind", G_CALLBACK (tuning_app_window_bind_listitem_cb), GUINT_TO_POINTER (index));
+  g_object_set_data (G_OBJECT (factory), "column", GUINT_TO_POINTER (index));
+  g_signal_connect (factory, "setup", G_CALLBACK (tuning_app_window_setup_listitem_cb), tab);
+  g_signal_connect (factory, "teardown", G_CALLBACK (tuning_app_window_teardown_listitem_cb), tab);
+  g_signal_connect (factory, "bind", G_CALLBACK (tuning_app_window_bind_listitem_cb), tab);
 
   GtkColumnViewColumn *column = gtk_column_view_column_new (title, factory);   /* takes over the factory */
 
@@ -725,20 +774,33 @@ tuning_app_window_show_message (TuningTab *tab, const gchar *text, gboolean is_e
 }
 
 
-/* Shows the current results of the tuning on the two circles. The outer circle starts with 0 and
- * has the upward notes, the inner circle starts with total cent (1a) and has the downward notes.
- * On a circle, 0 and 1a are the same point, so both are at the top. */
-static void
-tuning_app_window_fill_circle (TuningTab *tab)
+/* A tuning with a plain number as generator has no name before transposition: upward 2v, downward -2v. Free
+ * it with g_free(). */
+static gchar *
+tuning_app_window_get_plain_chain_name (gboolean is_upward, guint step)
+{
+  return step == 0 ? g_strdup ("0") : g_strdup_printf ("%s%uv", is_upward ? "" : "-", step);
+}
+
+
+/* The choices of the list "Show as", in the same order */
+enum { DIAGRAM_CIRCLES, DIAGRAM_VERTICAL_BARS, DIAGRAM_HORIZONTAL_BARS };
+
+/* Creates the notes for the diagrams from the current results of the tuning. The upward notes start
+ * with 0, the downward notes start with total cent (1a). On a circle, 0 and 1a are the same point,
+ * so both are at the top. */
+static GPtrArray *
+tuning_app_window_create_notes (TuningTab *tab)
 {
   const gdouble frequency = tuning_object_get_fundamental_frequency (tab->tuning_object);
-  GPtrArray *notes = g_ptr_array_new_with_free_func (tuning_circle_note_free);
+  GPtrArray *notes = g_ptr_array_new_with_free_func (tuning_note_free);
 
   if (TUNING_IS_GRID_OBJECT (tab->tuning_object))
     {
       const GPtrArray *intervals = tuning_grid_object_get_intervals (TUNING_GRID_OBJECT (tab->tuning_object));
 
-      TuningCircleNote *first[2] = { NULL, NULL };      /* the notes at the top: upward, downward */
+      TuningNote *first[2] = { NULL, NULL };      /* the notes at the top: upward, downward */
+      guint n_steps[2] = { 0, 0 };                /* the number of notes: upward, downward */
 
       /* cents = cents_factor * log (ratio), so that one step of a is total cent */
       const GPtrArray *generators = tuning_grid_object_get_generators (TUNING_GRID_OBJECT (tab->tuning_object));
@@ -750,18 +812,19 @@ tuning_app_window_fill_circle (TuningTab *tab)
           const TuningGridInterval *interval = g_ptr_array_index (intervals, n);
           const gboolean is_upward = interval->group == TUNING_GRID_UPWARD;
           gchar *name = g_strconcat (interval->name, interval->is_extended ? " (ext)" : "", NULL);
-          TuningCircleNote *note = tuning_circle_note_new (is_upward, interval->chain_name, name,
+          TuningNote *note = tuning_note_new (is_upward, interval->chain_name, name,
                                                            interval->chain_ratio,
                                                            cents_factor * log (interval->chain_ratio),
                                                            interval->ratio, interval->cents,
                                                            interval->ratio * frequency);
-          TuningCircleNote **top = &first[is_upward ? 0 : 1];
+          TuningNote **top = &first[is_upward ? 0 : 1];
 
           g_free (name);
+          note->step = n_steps[is_upward ? 0 : 1]++;
 
           if (interval->is_only_a && *top != NULL)      /* e.g. 2a: the same point as 1a */
             {
-              tuning_circle_note_add_same_point (*top, note);
+              tuning_note_add_same_point (*top, note);
               continue;
             }
           if (interval->is_only_a)
@@ -793,94 +856,582 @@ tuning_app_window_fill_circle (TuningTab *tab)
 
           /* this calculation stores the size without a sign: a ratio below 1 is negative */
           const gdouble chain_cents = intervals[side][i] < 1.0 ? -fabs (cents[side][i]) : fabs (cents[side][i]);
-
-          /* this calculation has no name before transposition: upward 2v, downward -2v */
-          gchar *chain_name = i == 0 ? g_strdup ("0") : g_strdup_printf ("%s%uv", side == 0 ? "" : "-", i);
-          TuningCircleNote *note = tuning_circle_note_new (side == 0, chain_name,
+          gchar *chain_name = tuning_app_window_get_plain_chain_name (side == 0, i);
+          TuningNote *note = tuning_note_new (side == 0, chain_name,
                                                            ((const GString *) names->data)->str,
                                                            intervals[side][i], chain_cents,
                                                            transposed_intervals[side][i],
                                                            transposed_cents[side][i],
                                                            transposed_intervals[side][i] * frequency);
           g_free (chain_name);
+          note->step = i;
           note->is_first = i == 0;      /* the unison stays at the top, also in ascending order */
           g_ptr_array_add (notes, note);
         }
     }
 
-  const guint n_hidden = tuning_circle_set_notes (TUNING_CIRCLE (tab->circle), notes);
-
-  gchar *text = n_hidden > 0 ? g_strdup_printf ("%u more notes have no place in the diagram.", n_hidden)
-                             : g_strdup ("Click a note to see all its values.");
-  gtk_label_set_text (GTK_LABEL (tab->circle_message), text);
-  g_free (text);
+  return notes;
 }
 
 
-/* A button of the circles was clicked: shows all values. The note can also be played here later. */
+/* Writes the first text below the settings of a diagram: how many notes have no place. */
 static void
-tuning_app_window_note_clicked (TuningCircle *circle G_GNUC_UNUSED, const TuningCircleNote *note, TuningTab *tab)
+tuning_app_window_set_diagram_message (GtkWidget *label, guint n_hidden)
 {
+  gchar *text = n_hidden > 0 ? g_strdup_printf ("%u more notes have no place in the diagram.", n_hidden)
+                             : g_strdup ("Click a note to see all its values.");
+  gtk_label_set_text (GTK_LABEL (label), text);
+  g_free (text);
+}
+
+/* Shows the notes on the page "Circles / Bars", in the diagram that is visible now. */
+static void
+tuning_app_window_fill_circle_page (TuningTab *tab)
+{
+  GPtrArray *notes = tuning_app_window_create_notes (tab);      /* the diagram owns them */
+
+  tuning_app_window_set_diagram_message (tab->circle_message,
+                                         tab->diagram == DIAGRAM_CIRCLES
+                                         ? tuning_circle_set_notes (TUNING_CIRCLE (tab->circle), notes)
+                                         : tuning_bars_set_notes (TUNING_BARS (tab->bars), notes));
+}
+
+/* Shows the notes on the page "Monochord". */
+static void
+tuning_app_window_fill_monochord_page (TuningTab *tab)
+{
+  GPtrArray *notes = tuning_app_window_create_notes (tab);      /* the monochord owns them */
+
+  tuning_app_window_set_diagram_message (tab->monochord_message,
+                                         tuning_monochord_set_notes (TUNING_MONOCHORD (tab->monochord), notes));
+}
+
+/* Shows the current results of the tuning in all diagrams. */
+static void
+tuning_app_window_fill_diagrams (TuningTab *tab)
+{
+  tuning_app_window_fill_circle_page (tab);
+  tuning_app_window_fill_monochord_page (tab);
+}
+
+
+/* ---------- sound ---------- */
+
+/* A selected tone is one note of the tuning, before or after transposition. It is saved as a number
+ * that is made of three parts: the step in its group (0, 1, 2 ...), upward or downward, and before or
+ * after transposition. So it stays selected when the values of the tuning are changed. */
+#define NO_TONE          G_MAXUINT
+#define CURSOR_TONE      (G_MAXUINT - 1)      /* the cursor of the monochord */
+
+static guint
+get_tone_id (gboolean is_upward, guint step, gboolean before)
+{
+  return step * 4 + (is_upward ? 2 : 0) + (before ? 1 : 0);
+}
+
+/* Finds the frequency (in Hz) and the name of a tone. Returns FALSE if the tuning does not have it now, for
+ * example because the number of intervals is smaller. Free the name with g_free(). */
+static gboolean
+tuning_app_window_get_tone (TuningTab *tab, guint id, gdouble *frequency, gchar **name)
+{
+  const guint step = id / 4;
+  const gboolean is_upward = (id & 2) != 0, before = (id & 1) != 0;
+  const gdouble fundamental = tuning_object_get_fundamental_frequency (tab->tuning_object);
+
+  if (TUNING_IS_GRID_OBJECT (tab->tuning_object))
+    {
+      const GPtrArray *intervals = tuning_grid_object_get_intervals (TUNING_GRID_OBJECT (tab->tuning_object));
+      guint count = 0;
+
+      for (guint n = 0; intervals != NULL && n < intervals->len; n++)
+        {
+          const TuningGridInterval *interval = g_ptr_array_index (intervals, n);
+
+          if ((interval->group == TUNING_GRID_UPWARD) == is_upward && count++ == step)
+            {
+              *frequency = fundamental * (before ? interval->chain_ratio : interval->ratio);
+              *name = g_strdup (before ? interval->chain_name : interval->name);
+              return TRUE;
+            }
+        }
+      return FALSE;
+    }
+
+  /* the tuning has only one plain number as generator */
+  gdouble **intervals, **transposed_intervals;
+  GList *names;
+  const guint side = is_upward ? 0 : 1;
+
+  g_object_get (tab->tuning_object, "interval-array", &intervals,
+                "transposed-interval-array", &transposed_intervals, "name-list-2", &names, NULL);
+  if (names == NULL || step >= tuning_object_get_number_of_main_intervals (tab->tuning_object)
+                               + tuning_object_get_number_of_extended_intervals (tab->tuning_object))
+    return FALSE;
+
+  *frequency = fundamental * (before ? intervals : transposed_intervals)[side][step];
+  *name = before ? tuning_app_window_get_plain_chain_name (is_upward, step)
+                 : g_strdup (((const GString *) g_list_nth_data (names, 2 * step + side))->str);
+  return TRUE;
+}
+
+/* The tone that a cell of the table shows. */
+static guint
+tuning_app_window_get_cell_tone (TuningTab *tab, guint row, guint column)
+{
+  if (TUNING_IS_GRID_OBJECT (tab->tuning_object))
+    {
+      TuningGridObject *grid_object = TUNING_GRID_OBJECT (tab->tuning_object);
+      const GPtrArray *intervals = tuning_grid_object_get_intervals (grid_object);
+      const gboolean is_ascending = column >= 5;                    /* see grid_column_titles */
+      const gboolean before = column == 0 || column == 2;
+      guint n_upward = 0;
+
+      if (intervals == NULL || row >= intervals->len)
+        return NO_TONE;
+      if (is_ascending)      /* this cell shows another note: find its row in the list by steps */
+        row = ((const TuningGridInterval *) g_ptr_array_index (tuning_grid_object_get_ascending (grid_object), row))->position;
+
+      for (guint n = 0; n < intervals->len; n++)
+        if (((const TuningGridInterval *) g_ptr_array_index (intervals, n))->group == TUNING_GRID_UPWARD)
+          n_upward++;
+      return row < n_upward ? get_tone_id (TRUE, row, before) : get_tone_id (FALSE, row - n_upward, before);
+    }
+
+  /* one plain number as generator: first upward from the last to the first note, then downward */
+  guint **ascending;
+  const guint total = tuning_object_get_number_of_main_intervals (tab->tuning_object)
+                    + tuning_object_get_number_of_extended_intervals (tab->tuning_object);
+  const gboolean before = column == 0 || column == 2 || column == 3;      /* see column_titles */
+
+  if (row >= 2 * total)
+    return NO_TONE;
+  g_object_get (tab->tuning_object, "interval-ascended-order-index-array", &ascending, NULL);
+  if (row < total)
+    return get_tone_id (TRUE, column >= 6 ? ascending[0][row] : total - 1 - row, before);
+  return get_tone_id (FALSE, column >= 6 ? ascending[1][row - total] : row - total, before);
+}
+
+static gboolean
+tuning_app_window_is_selected (TuningTab *tab, guint id)
+{
+  for (guint n = 0; n < tab->selected->len; n++)
+    if (g_array_index (tab->selected, guint, n) == id)
+      return TRUE;
+  return FALSE;
+}
+
+static void
+tuning_app_window_set_css_class (GtkWidget *widget, const gchar *css_class, gboolean is_set)
+{
+  if (is_set)
+    gtk_widget_add_css_class (widget, css_class);
+  else
+    gtk_widget_remove_css_class (widget, css_class);
+}
+
+/* Marks the selected cell, if "label" belongs to one. */
+static void
+tuning_app_window_mark_cell (TuningTab *tab, GtkWidget *label)
+{
+  GtkListItem *list_item = g_object_get_data (G_OBJECT (label), "list-item");
+  const guint column = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (label), "column"));
+  const guint row = gtk_list_item_get_position (list_item);
+  const guint id = row == GTK_INVALID_LIST_POSITION ? NO_TONE : tuning_app_window_get_cell_tone (tab, row, column);
+
+  tuning_app_window_set_css_class (label, "tuning-cell-selected", id != NO_TONE && tuning_app_window_is_selected (tab, id));
+}
+
+/* Marks the selected notes of one diagram. "before": the diagram shows the notes before transposition. */
+static void
+tuning_app_window_mark_notes (TuningTab *tab, GtkWidget *diagram, gboolean before)
+{
+  for (GtkWidget *child = gtk_widget_get_first_child (diagram); child != NULL; child = gtk_widget_get_next_sibling (child))
+    {
+      const TuningNote *note = tuning_note_button_get_note (child);
+
+      if (note != NULL)      /* the monochord also has labels */
+        tuning_app_window_set_css_class (child, "tuning-note-selected",
+          tuning_app_window_is_selected (tab, get_tone_id (note->is_upward, note->step, before)));
+    }
+}
+
+/* Marks the selected tones in the table and in all diagrams. It must be called after everything that
+ * creates new buttons in a diagram. */
+static void
+tuning_app_window_mark_selected (TuningTab *tab)
+{
+  for (guint n = 0; n < tab->cells->len; n++)
+    tuning_app_window_mark_cell (tab, g_ptr_array_index (tab->cells, n));
+
+  tuning_app_window_mark_notes (tab, tab->circle, FALSE);
+  tuning_app_window_mark_notes (tab, tab->bars, tab->bars_before);
+  tuning_app_window_mark_notes (tab, tab->monochord, tab->monochord_before);
+}
+
+/* Two tones that nearly fit together become louder and softer: these are the beats. With overtones, not
+ * only the tones themselves can beat, e.g. for a fifth 3 * the lower and 2 * the higher tone. Adds
+ * the number of beats per second to the text. */
+static void
+tuning_app_window_append_beats (GString *text, gdouble first, gdouble second, gboolean overtones)
+{
+  const guint n_partials = overtones ? TUNING_SOUND_N_PARTIALS : 1;
+
+  /* the simplest ratio first, because its beats are the loudest */
+  for (guint sum = 2; sum <= 2 * n_partials; sum++)
+    for (guint p = 1; p < sum; p++)
+      {
+        const guint q = sum - p;
+        const gdouble beats = fabs (p * first - q * second);
+
+        if (p > n_partials || q > n_partials || beats >= 20.0)      /* faster beats are heard as a rough sound */
+          continue;
+
+        if (beats < 0.005)
+          g_string_append (text, "   no beats");
+        else
+          g_string_append_printf (text, "   beats: %.2f per second", beats);
+        if (sum > 2)
+          g_string_append_printf (text, " (%u × %.2f and %u × %.2f)", p, first, q, second);
+        return;
+      }
+}
+
+/* Plays the selected tones if "Play" is pressed, and writes them below the table. It is called
+ * whenever the selection, the tuning or a setting of the sound was changed. */
+static void
+tuning_app_window_update_sound (TuningTab *tab)
+{
+  const gboolean overtones = gtk_drop_down_get_selected (GTK_DROP_DOWN (tab->overtones_list)) == 0;
+  const gboolean is_playing = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (tab->play_button));
+  TuningTone tones[TUNING_SOUND_MAX_TONES + 1];
+  GString *text = g_string_new (NULL);
+  guint n_tones = 0;
+
+  for (guint n = 0; n < tab->selected->len; n++)
+    {
+      const guint id = g_array_index (tab->selected, guint, n);
+      gdouble frequency;
+      gchar *name;
+
+      if (!tuning_app_window_get_tone (tab, id, &frequency, &name))
+        continue;
+      g_string_append_printf (text, "%s%s: %.2f Hz", n_tones > 0 ? "  +  " : "", name, frequency);
+      tones[n_tones++] = (TuningTone) { id, frequency };
+      g_free (name);
+    }
+
+  /* the cursor can only be heard while its page is visible */
+  if (tab->cursor_string != 0 && gtk_widget_get_mapped (tab->monochord)
+      && gtk_check_button_get_active (GTK_CHECK_BUTTON (tab->cursor_check)))
+    {
+      const gdouble frequency = tuning_monochord_get_cursor_frequency (TUNING_MONOCHORD (tab->monochord), tab->cursor_string > 0);
+
+      g_string_append_printf (text, "%scursor: %.2f Hz", n_tones > 0 ? "  +  " : "", frequency);
+      tones[n_tones++] = (TuningTone) { CURSOR_TONE, frequency };
+    }
+
+  if (n_tones == 0)
+    g_string_append (text, "Click cells or notes to select them. \"Play\" plays all selected ones together.");
+  else if (n_tones == 2)
+    tuning_app_window_append_beats (text, tones[0].frequency, tones[1].frequency, overtones);
+
+  gtk_label_set_text (GTK_LABEL (tab->sound_label), text->str);
+  gtk_button_set_label (GTK_BUTTON (tab->play_button), is_playing ? "■ Stop" : "▶ Play");
+  g_string_free (text, TRUE);
+
+  /* only the visible tab is heard */
+  if (is_playing && gtk_widget_get_mapped (tab->play_button))
+    {
+      GError *error = NULL;
+
+      if (sound == NULL && (sound = tuning_sound_new (&error)) == NULL)
+        {
+          tuning_app_window_show_message (tab, error->message, TRUE);
+          g_clear_error (&error);
+          gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (tab->play_button), FALSE);      /* calls this function again */
+          return;
+        }
+      tuning_sound_set_volume (sound, gtk_range_get_value (GTK_RANGE (tab->volume)) / 100.0);
+      tuning_sound_set_overtones (sound, overtones);
+      tuning_sound_set_tones (sound, tones, n_tones);
+      sound_owner = tab;
+    }
+  else if (sound_owner == tab)
+    {
+      tuning_sound_set_tones (sound, NULL, 0);
+      sound_owner = NULL;
+    }
+}
+
+/* Selects a tone, or removes it from the selection if it was already selected. */
+static void
+tuning_app_window_toggle_tone (TuningTab *tab, guint id)
+{
+  guint n = 0;
+
+  while (n < tab->selected->len && g_array_index (tab->selected, guint, n) != id)
+    n++;
+
+  if (n < tab->selected->len)
+    g_array_remove_index (tab->selected, n);
+  else if (tab->selected->len < TUNING_SOUND_MAX_TONES - 1)      /* one place is for the cursor */
+    g_array_append_val (tab->selected, id);
+
+  tuning_app_window_mark_selected (tab);
+  tuning_app_window_update_sound (tab);
+}
+
+/* "Clear": nothing is selected any more. */
+static void
+tuning_app_window_clear_clicked (TuningTab *tab)
+{
+  g_array_set_size (tab->selected, 0);
+  tab->cursor_string = 0;
+  tuning_app_window_mark_selected (tab);
+  tuning_app_window_update_sound (tab);
+}
+
+/* A cell of the table was clicked. */
+static void
+tuning_app_window_cell_released (GtkGestureClick *gesture, gint n_press G_GNUC_UNUSED, gdouble x G_GNUC_UNUSED,
+                                 gdouble y G_GNUC_UNUSED, TuningTab *tab)
+{
+  GtkWidget *label = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (gesture));
+  const guint row = gtk_list_item_get_position (g_object_get_data (G_OBJECT (label), "list-item"));
+  const guint id = tuning_app_window_get_cell_tone (tab, row, GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (label), "column")));
+
+  if (id != NO_TONE)
+    tuning_app_window_toggle_tone (tab, id);
+}
+
+/* The cursor of the monochord was moved: now it can be heard. If it is exactly on a note, only the
+ * note is heard, because two equal tones are only louder. */
+static void
+tuning_app_window_cursor_moved (TuningMonochord *monochord G_GNUC_UNUSED, gboolean upward, gboolean is_on_note, TuningTab *tab)
+{
+  tab->cursor_string = is_on_note ? 0 : upward ? 1 : -1;
+  tuning_app_window_update_sound (tab);
+}
+
+/* Creates the line above the table: "Play" and "Clear", the buttons of the pages, sound and volume. */
+static GtkWidget *
+tuning_app_window_create_sound_line (TuningTab *tab, GtkWidget *pages_switcher)
+{
+  static const gchar *overtones_texts[] = { "With overtones", "Pure tone", NULL };
+  GtkWidget *line = gtk_center_box_new ();
+  GtkWidget *start = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 5);
+  GtkWidget *end = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 5);
+  GtkWidget *clear_button = gtk_button_new_with_label ("Clear");
+
+  tab->play_button = gtk_toggle_button_new_with_label ("▶ Play");
+  gtk_widget_set_tooltip_text (tab->play_button, "Plays all selected cells and notes together");
+  gtk_widget_set_tooltip_text (clear_button, "Nothing is selected any more");
+  g_signal_connect_swapped (tab->play_button, "toggled", G_CALLBACK (tuning_app_window_update_sound), tab);
+  g_signal_connect_swapped (clear_button, "clicked", G_CALLBACK (tuning_app_window_clear_clicked), tab);
+  gtk_box_append (GTK_BOX (start), tab->play_button);
+  gtk_box_append (GTK_BOX (start), clear_button);
+
+  tab->overtones_list = gtk_drop_down_new_from_strings (overtones_texts);
+  tab->volume = gtk_scale_new_with_range (GTK_ORIENTATION_HORIZONTAL, 0.0, 100.0, 1.0);
+  gtk_range_set_value (GTK_RANGE (tab->volume), 50.0);
+  gtk_widget_set_size_request (tab->volume, 90, -1);
+  gtk_widget_set_tooltip_text (tab->volume, "Volume");
+  g_signal_connect_swapped (tab->overtones_list, "notify::selected", G_CALLBACK (tuning_app_window_update_sound), tab);
+  g_signal_connect_swapped (tab->volume, "value-changed", G_CALLBACK (tuning_app_window_update_sound), tab);
+  gtk_box_append (GTK_BOX (end), tab->overtones_list);
+  gtk_box_append (GTK_BOX (end), gtk_label_new ("Volume:"));
+  gtk_box_append (GTK_BOX (end), tab->volume);
+
+  gtk_center_box_set_start_widget (GTK_CENTER_BOX (line), start);
+  gtk_center_box_set_center_widget (GTK_CENTER_BOX (line), pages_switcher);
+  gtk_center_box_set_end_widget (GTK_CENTER_BOX (line), end);
+  return line;
+}
+
+
+/* A note was clicked: shows all values and selects its tone. */
+static void
+tuning_app_window_note_clicked (GtkWidget *diagram, const TuningNote *note, TuningTab *tab)
+{
+  const gboolean is_monochord = diagram == tab->monochord;
+  const gboolean before = is_monochord ? tab->monochord_before : diagram == tab->bars && tab->bars_before;
+
+  tuning_app_window_toggle_tone (tab, get_tone_id (note->is_upward, note->step, before));
+
   GString *text = g_string_new (NULL);
 
   /* all notes on this button, e.g. 1a and 2a */
   for (; note != NULL; note = note->same_point)
-    g_string_append_printf (text, "%s%s\n%s\n\nName before transposition: %s\nRatio before transposition: %.6g\nRatio: %.6f\n"
-                            "Size in cents before transposition: %.4f\nSize in cents: %.4f\n"
-                            "Frequency before transposition: %.7g Hz\nFrequency: %.4f Hz",
-                            text->len > 0 ? "\n\n" : "",
-                            note->name, note->is_upward ? "upward" : "downward",
-                            note->chain_name, note->chain_ratio, note->ratio, note->chain_cents, note->cents,
-                            note->chain_frequency, note->frequency);
+    {
+      g_string_append_printf (text, "%s%s\n%s\n\nName before transposition: %s\nRatio before transposition: %.6g\nRatio: %.6f\n"
+                              "Size in cents before transposition: %.4f\nSize in cents: %.4f\n"
+                              "Frequency before transposition: %.7g Hz\nFrequency: %.4f Hz",
+                              text->len > 0 ? "\n\n" : "",
+                              note->name, note->is_upward ? "upward" : "downward",
+                              note->chain_name, note->chain_ratio, note->ratio, note->chain_cents, note->cents,
+                              note->chain_frequency, note->frequency);
+      if (is_monochord)
+        {
+          g_string_append (text, "\nDistance from the start: ");
+          g_string_append_printf (text, tuning_note_get_distance_format (note->distance), note->distance);
+        }
+    }
 
-  gtk_label_set_text (GTK_LABEL (tab->circle_message), text->str);
+  gtk_label_set_text (GTK_LABEL (is_monochord ? tab->monochord_message : tab->circle_message), text->str);
   g_string_free (text, TRUE);
 }
 
 
-/* One of the check boxes was changed: writes the checked values on the buttons. Every check box
- * knows its value (TuningCircleShow). */
-static void
-tuning_app_window_circle_check_toggled (GtkWidget *check, TuningTab *tab)
+/* ---------- parts that both diagram pages have ---------- */
+
+/* The values of all checked check boxes that are in the same box as "check". Every check box knows
+ * its value (TuningNoteShow). */
+static TuningNoteShow
+tuning_app_window_get_show (GtkWidget *check)
 {
-  TuningCircleShow show = 0;
+  TuningNoteShow show = 0;
 
   for (GtkWidget *child = gtk_widget_get_first_child (gtk_widget_get_parent (check)); child != NULL;
        child = gtk_widget_get_next_sibling (child))
     if (GTK_IS_CHECK_BUTTON (child) && gtk_check_button_get_active (GTK_CHECK_BUTTON (child)))
       show |= GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (child), "show"));
 
-  tuning_circle_set_show (TUNING_CIRCLE (tab->circle), show);
+  return show;
+}
+
+/* Adds a title to the settings of a diagram. */
+static GtkWidget *
+tuning_app_window_add_title (GtkWidget *box, const gchar *title)
+{
+  GtkWidget *label = gtk_label_new (title);
+
+  gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+  gtk_box_append (GTK_BOX (box), label);
+  return label;
+}
+
+/* Adds a list of texts. "callback" is called when another text was chosen. */
+static GtkWidget *
+tuning_app_window_add_list (GtkWidget *box, const gchar **texts, GCallback callback, TuningTab *tab)
+{
+  GtkWidget *drop_down = gtk_drop_down_new_from_strings (texts);
+
+  g_signal_connect (drop_down, "notify::selected", callback, tab);
+  gtk_box_append (GTK_BOX (box), drop_down);
+  return drop_down;
+}
+
+/* Adds a check box "Hide ..." for the upward or downward notes. */
+static GtkWidget *
+tuning_app_window_add_hide_check (GtkWidget *box, const gchar *title, gboolean upward, GCallback callback, TuningTab *tab)
+{
+  GtkWidget *check = gtk_check_button_new_with_label (title);
+
+  g_object_set_data (G_OBJECT (check), "upward", GINT_TO_POINTER (upward));
+  g_signal_connect (check, "toggled", callback, tab);
+  gtk_box_append (GTK_BOX (box), check);
+  return check;
+}
+
+/* Adds the check boxes "Show on the buttons" and the label for the values of a note, which is returned. */
+static GtkWidget *
+tuning_app_window_add_show_checks (GtkWidget *box, gboolean with_distance, GCallback callback, TuningTab *tab)
+{
+  static const struct { const gchar *title; TuningNoteShow show; gboolean is_active; } checks[] = {
+    { "Name before transposition",      TUNING_NOTE_SHOW_CHAIN_NAME,      FALSE },
+    { "Name",                           TUNING_NOTE_SHOW_NAME,            TRUE  },
+    { "Ratio before transposition",     TUNING_NOTE_SHOW_CHAIN_RATIO,     FALSE },
+    { "Ratio",                          TUNING_NOTE_SHOW_RATIO,           FALSE },
+    { "Cents before transposition",     TUNING_NOTE_SHOW_CHAIN_CENTS,     FALSE },
+    { "Size in cents",                  TUNING_NOTE_SHOW_CENTS,           TRUE  },
+    { "Frequency before transposition", TUNING_NOTE_SHOW_CHAIN_FREQUENCY, FALSE },
+    { "Frequency",                      TUNING_NOTE_SHOW_FREQUENCY,       FALSE },
+    { "Distance from the start",        TUNING_NOTE_SHOW_DISTANCE,        FALSE },
+  };
+
+  gtk_widget_set_margin_top (tuning_app_window_add_title (box, "Show on the buttons:"), 10);
+  for (guint n = 0; n < G_N_ELEMENTS (checks); n++)
+    {
+      if (checks[n].show == TUNING_NOTE_SHOW_DISTANCE && !with_distance)
+        continue;
+
+      GtkWidget *check = gtk_check_button_new_with_label (checks[n].title);
+
+      gtk_check_button_set_active (GTK_CHECK_BUTTON (check), checks[n].is_active);
+      g_object_set_data (G_OBJECT (check), "show", GUINT_TO_POINTER (checks[n].show));
+      g_signal_connect (check, "toggled", callback, tab);
+      gtk_box_append (GTK_BOX (box), check);
+    }
+
+  GtkWidget *message = tuning_app_window_add_title (box, "");
+  gtk_label_set_wrap (GTK_LABEL (message), TRUE);
+  gtk_label_set_selectable (GTK_LABEL (message), TRUE);      /* the values can be copied */
+  gtk_widget_set_margin_top (message, 20);
+  return message;
+}
+
+/* Creates a page: on the left side the diagram, on the right side its settings. Both can be scrolled,
+ * because many notes need a large diagram, and small screens have no space for all settings. */
+static GtkWidget *
+tuning_app_window_create_diagram_page (GtkWidget *diagram, GtkWidget *settings)
+{
+  GtkWidget *page = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
+  GtkWidget *scrolled_window = gtk_scrolled_window_new ();
+  GtkWidget *settings_scrolled_window = gtk_scrolled_window_new ();
+
+  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), diagram);
+  gtk_widget_set_hexpand (scrolled_window, TRUE);
+  gtk_widget_set_vexpand (scrolled_window, TRUE);
+  gtk_box_append (GTK_BOX (page), scrolled_window);
+
+  gtk_widget_set_size_request (settings, 230, -1);      /* the diagram must not move when the text changes */
+  gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (settings_scrolled_window), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (settings_scrolled_window), settings);
+  gtk_box_append (GTK_BOX (page), settings_scrolled_window);
+  return page;
 }
 
 
+/* ---------- the page "Circles / Bars" ---------- */
+
+/* One of the check boxes was changed: writes the checked values on the buttons. */
+static void
+tuning_app_window_circle_check_toggled (GtkWidget *check, TuningTab *tab)
+{
+  tuning_circle_set_show (TUNING_CIRCLE (tab->circle), tuning_app_window_get_show (check));
+  tuning_bars_set_show (TUNING_BARS (tab->bars), tuning_app_window_get_show (check));
+}
+
 /* Another order was chosen for one circle. The texts of the list are in the same order as the
- * values of TuningCircleOrder, so the number of the chosen text is the value. */
+ * values of TuningNoteOrder, so the number of the chosen text is the value. */
 static void
 tuning_app_window_circle_order_changed (GtkDropDown *drop_down, GParamSpec *pspec G_GNUC_UNUSED, TuningTab *tab)
 {
   gboolean upward = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (drop_down), "upward"));
+  TuningNoteOrder order = (TuningNoteOrder) gtk_drop_down_get_selected (drop_down);
 
-  tuning_circle_set_order (TUNING_CIRCLE (tab->circle), upward,
-                           (TuningCircleOrder) gtk_drop_down_get_selected (drop_down));
+  tuning_circle_set_order (TUNING_CIRCLE (tab->circle), upward, order);
+  tuning_bars_set_order (TUNING_BARS (tab->bars), upward, order);
+  tuning_app_window_mark_selected (tab);
 }
-
 
 /* "Hide outer circle" or "Hide inner circle" was changed. */
 static void
 tuning_app_window_circle_hide_toggled (GtkCheckButton *check, TuningTab *tab)
 {
   gboolean upward = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (check), "upward"));
+  gboolean hidden = gtk_check_button_get_active (check);
 
-  tuning_circle_set_hidden (TUNING_CIRCLE (tab->circle), upward, gtk_check_button_get_active (check));
+  tuning_circle_set_hidden (TUNING_CIRCLE (tab->circle), upward, hidden);
+  tuning_bars_set_hidden (TUNING_BARS (tab->bars), upward, hidden);
+  tuning_app_window_mark_selected (tab);
 }
-
 
 /* The settings are the same for circles and bars, only their titles are different. */
 static void
-tuning_app_window_update_circle_titles (TuningTab *tab, TuningCircleView view)
+tuning_app_window_update_circle_titles (TuningTab *tab)
 {
-  const guint is_bars = view == TUNING_CIRCLE_VIEW_CIRCLES ? 0 : 1;
+  const guint is_bars = tab->diagram == DIAGRAM_CIRCLES ? 0 : 1;
   static const gchar *titles[2][2] = {           /* [is_bars][upward] */
     { "Inner circle (downward):", "Outer circle (upward):" },
     { "Downward bars:",           "Upward bars:"           },
@@ -899,131 +1450,159 @@ tuning_app_window_update_circle_titles (TuningTab *tab, TuningCircleView view)
   gtk_widget_set_visible (tab->circle_bar_length_box, is_bars);
 }
 
-
-/* Circles, vertical or horizontal bars were chosen. The texts are in the same order as the values of TuningCircleView. */
+/* Circles or bars were chosen: shows this diagram and hides the other one. */
 static void
 tuning_app_window_circle_view_changed (GtkDropDown *drop_down, GParamSpec *pspec G_GNUC_UNUSED, TuningTab *tab)
 {
-  const TuningCircleView view = (TuningCircleView) gtk_drop_down_get_selected (drop_down);
+  tab->diagram = gtk_drop_down_get_selected (drop_down);
 
-  tuning_circle_set_view (TUNING_CIRCLE (tab->circle), view);
-  tuning_app_window_update_circle_titles (tab, view);
+  tuning_bars_set_horizontal (TUNING_BARS (tab->bars), tab->diagram == DIAGRAM_HORIZONTAL_BARS);
+  gtk_widget_set_visible (tab->circle, tab->diagram == DIAGRAM_CIRCLES);
+  gtk_widget_set_visible (tab->bars, tab->diagram != DIAGRAM_CIRCLES);
+
+  tuning_app_window_update_circle_titles (tab);
+  tuning_app_window_fill_circle_page (tab);
+  tuning_app_window_mark_selected (tab);
 }
 
+/* "After transposition" (0) or "Before transposition" (1) */
+static const gchar *transposition_texts[] = { "After transposition", "Before transposition", NULL };
 
-/* Another length of the bars was chosen. The texts are in the same order as the values of
- * TuningCircleBarLength. */
+/* Another length of the bars was chosen. */
 static void
 tuning_app_window_circle_bar_length_changed (GtkDropDown *drop_down, GParamSpec *pspec G_GNUC_UNUSED, TuningTab *tab)
 {
-  tuning_circle_set_bar_length (TUNING_CIRCLE (tab->circle),
-                                (TuningCircleBarLength) gtk_drop_down_get_selected (drop_down));
+  tab->bars_before = gtk_drop_down_get_selected (drop_down) == 1;
+  tuning_bars_set_before (TUNING_BARS (tab->bars), tab->bars_before);
+  tuning_app_window_mark_selected (tab);
 }
-
 
 /* Adds the settings of one circle: a title, the list "By steps", "Ascending", "Descending" and a
  * check box to hide the circle. tuning_app_window_update_circle_titles() sets the titles. */
 static void
-tuning_app_window_add_circle_settings (TuningTab *tab, GtkBox *box, gboolean upward)
+tuning_app_window_add_circle_settings (TuningTab *tab, GtkWidget *box, gboolean upward)
 {
   static const gchar *orders[] = { "By steps", "Ascending", "Descending", NULL };
-  GtkWidget *label = gtk_label_new (NULL);
-  GtkWidget *drop_down = gtk_drop_down_new_from_strings (orders);
 
-  gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+  tab->circle_titles[upward ? 1 : 0] = tuning_app_window_add_title (box, NULL);
+
+  GtkWidget *drop_down = tuning_app_window_add_list (box, orders, G_CALLBACK (tuning_app_window_circle_order_changed), tab);
   g_object_set_data (G_OBJECT (drop_down), "upward", GINT_TO_POINTER (upward));
-  g_signal_connect (drop_down, "notify::selected", G_CALLBACK (tuning_app_window_circle_order_changed), tab);
 
-  GtkWidget *hide_check = gtk_check_button_new_with_label (NULL);
-  g_object_set_data (G_OBJECT (hide_check), "upward", GINT_TO_POINTER (upward));
-  g_signal_connect (hide_check, "toggled", G_CALLBACK (tuning_app_window_circle_hide_toggled), tab);
-
-  gtk_box_append (box, label);
-  gtk_box_append (box, drop_down);
-  gtk_box_append (box, hide_check);
-  tab->circle_titles[upward ? 1 : 0] = label;
-  tab->circle_hide_checks[upward ? 1 : 0] = hide_check;
+  tab->circle_hide_checks[upward ? 1 : 0] =
+    tuning_app_window_add_hide_check (box, NULL, upward, G_CALLBACK (tuning_app_window_circle_hide_toggled), tab);
 }
 
-
-/* Creates the page "Circles / Bars": the two circles or the bars, and next to them the settings. */
 static GtkWidget *
 tuning_app_window_create_circle_page (TuningTab *tab)
 {
-  static const struct { const gchar *title; TuningCircleShow show; gboolean is_active; } checks[] = {
-    { "Name before transposition",     TUNING_CIRCLE_SHOW_CHAIN_NAME,      FALSE },
-    { "Name",                          TUNING_CIRCLE_SHOW_NAME,            TRUE  },
-    { "Ratio before transposition",    TUNING_CIRCLE_SHOW_CHAIN_RATIO,     FALSE },
-    { "Ratio",                         TUNING_CIRCLE_SHOW_RATIO,           FALSE },
-    { "Cents before transposition",    TUNING_CIRCLE_SHOW_CHAIN_CENTS,     FALSE },
-    { "Size in cents",                 TUNING_CIRCLE_SHOW_CENTS,           TRUE  },
-    { "Frequency before transposition",TUNING_CIRCLE_SHOW_CHAIN_FREQUENCY, FALSE },
-    { "Frequency",                     TUNING_CIRCLE_SHOW_FREQUENCY,       FALSE },
-  };
-  GtkWidget *page = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 10);
-  GtkWidget *scrolled_window = gtk_scrolled_window_new ();
-  GtkWidget *side = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);
-
-  /* many notes need large circles, which can be scrolled */
-  tab->circle = tuning_circle_new ();
-  g_signal_connect (tab->circle, "note-clicked", G_CALLBACK (tuning_app_window_note_clicked), tab);
-  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), tab->circle);
-  gtk_widget_set_hexpand (scrolled_window, TRUE);
-  gtk_widget_set_vexpand (scrolled_window, TRUE);
-  gtk_box_append (GTK_BOX (page), scrolled_window);
-
   static const gchar *views[] = { "Circles", "Bars (vertical)", "Bars (horizontal)", NULL };
-  GtkWidget *view_title = gtk_label_new ("Show as:");
-  GtkWidget *view_drop_down = gtk_drop_down_new_from_strings (views);
-  gtk_label_set_xalign (GTK_LABEL (view_title), 0.0);
-  g_signal_connect (view_drop_down, "notify::selected", G_CALLBACK (tuning_app_window_circle_view_changed), tab);
-  gtk_box_append (GTK_BOX (side), view_title);
-  gtk_box_append (GTK_BOX (side), view_drop_down);
+  GtkWidget *settings = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);
 
-  /* only visible for bars, see tuning_app_window_update_circle_titles() */
-  static const gchar *bar_lengths[] = { "Cents after transposition", "Cents before transposition", NULL };
-  GtkWidget *length_title = gtk_label_new ("Length of the bars:");
-  GtkWidget *length_drop_down = gtk_drop_down_new_from_strings (bar_lengths);
-  gtk_label_set_xalign (GTK_LABEL (length_title), 0.0);
-  g_signal_connect (length_drop_down, "notify::selected", G_CALLBACK (tuning_app_window_circle_bar_length_changed), tab);
-  tab->circle_bar_length_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);
-  gtk_box_append (GTK_BOX (tab->circle_bar_length_box), length_title);
-  gtk_box_append (GTK_BOX (tab->circle_bar_length_box), length_drop_down);
-  gtk_box_append (GTK_BOX (side), tab->circle_bar_length_box);
+  tab->circle = tuning_circle_new ();
+  tab->bars   = tuning_bars_new ();
 
-  tuning_app_window_add_circle_settings (tab, GTK_BOX (side), TRUE);
-  tuning_app_window_add_circle_settings (tab, GTK_BOX (side), FALSE);
-  tuning_app_window_update_circle_titles (tab, TUNING_CIRCLE_VIEW_CIRCLES);
-
-  GtkWidget *show_title = gtk_label_new ("Show on the buttons:");
-  gtk_label_set_xalign (GTK_LABEL (show_title), 0.0);
-  gtk_widget_set_margin_top (show_title, 10);
-  gtk_box_append (GTK_BOX (side), show_title);
-  for (guint n = 0; n < G_N_ELEMENTS (checks); n++)
+  /* only one diagram is visible and gets all the space, see tuning_app_window_circle_view_changed() */
+  GtkWidget *diagrams[] = { tab->circle, tab->bars };
+  GtkWidget *diagram_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+  for (guint n = 0; n < G_N_ELEMENTS (diagrams); n++)
     {
-      GtkWidget *check = gtk_check_button_new_with_label (checks[n].title);
-
-      gtk_check_button_set_active (GTK_CHECK_BUTTON (check), checks[n].is_active);
-      g_object_set_data (G_OBJECT (check), "show", GUINT_TO_POINTER (checks[n].show));
-      g_signal_connect (check, "toggled", G_CALLBACK (tuning_app_window_circle_check_toggled), tab);
-      gtk_box_append (GTK_BOX (side), check);
+      g_signal_connect (diagrams[n], "note-clicked", G_CALLBACK (tuning_app_window_note_clicked), tab);
+      gtk_widget_set_vexpand (diagrams[n], TRUE);
+      gtk_widget_set_visible (diagrams[n], diagrams[n] == tab->circle);
+      gtk_box_append (GTK_BOX (diagram_box), diagrams[n]);
     }
 
-  tab->circle_message = gtk_label_new ("");
-  gtk_label_set_wrap (GTK_LABEL (tab->circle_message), TRUE);
-  gtk_label_set_xalign (GTK_LABEL (tab->circle_message), 0.0);
-  gtk_label_set_selectable (GTK_LABEL (tab->circle_message), TRUE);      /* the values can be copied */
-  gtk_widget_set_margin_top (tab->circle_message, 20);
-  gtk_box_append (GTK_BOX (side), tab->circle_message);
+  tuning_app_window_add_title (settings, "Show as:");
+  tuning_app_window_add_list (settings, views, G_CALLBACK (tuning_app_window_circle_view_changed), tab);
 
-  gtk_widget_set_size_request (side, 230, -1);      /* the circles must not move when the text changes */
+  tab->circle_bar_length_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);      /* not visible for circles */
+  tuning_app_window_add_title (tab->circle_bar_length_box, "Length of the bars (cents):");
+  tuning_app_window_add_list (tab->circle_bar_length_box, transposition_texts,
+                              G_CALLBACK (tuning_app_window_circle_bar_length_changed), tab);
+  gtk_box_append (GTK_BOX (settings), tab->circle_bar_length_box);
 
-  /* on small screens, the settings and the values of a note can be scrolled */
-  GtkWidget *side_scrolled_window = gtk_scrolled_window_new ();
-  gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (side_scrolled_window), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-  gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (side_scrolled_window), side);
-  gtk_box_append (GTK_BOX (page), side_scrolled_window);
-  return page;
+  tuning_app_window_add_circle_settings (tab, settings, TRUE);
+  tuning_app_window_add_circle_settings (tab, settings, FALSE);
+  tuning_app_window_update_circle_titles (tab);
+
+  tab->circle_message = tuning_app_window_add_show_checks (settings, FALSE,
+                                                           G_CALLBACK (tuning_app_window_circle_check_toggled), tab);
+  return tuning_app_window_create_diagram_page (diagram_box, settings);
+}
+
+
+/* ---------- the page "Monochord" ---------- */
+
+/* One of the check boxes was changed: writes the checked values on the buttons. */
+static void
+tuning_app_window_monochord_check_toggled (GtkWidget *check, TuningTab *tab)
+{
+  tuning_monochord_set_show (TUNING_MONOCHORD (tab->monochord), tuning_app_window_get_show (check));
+}
+
+/* "Hide upward string" or "Hide downward string" was changed. */
+static void
+tuning_app_window_monochord_hide_toggled (GtkCheckButton *check, TuningTab *tab)
+{
+  tuning_monochord_set_hidden (TUNING_MONOCHORD (tab->monochord),
+                               GPOINTER_TO_INT (g_object_get_data (G_OBJECT (check), "upward")),
+                               gtk_check_button_get_active (check));
+  tuning_app_window_mark_selected (tab);
+}
+
+/* The places after or before transposition were chosen. */
+static void
+tuning_app_window_monochord_places_changed (GtkDropDown *drop_down, GParamSpec *pspec G_GNUC_UNUSED, TuningTab *tab)
+{
+  tab->monochord_before = gtk_drop_down_get_selected (drop_down) == 1;
+  tuning_monochord_set_before (TUNING_MONOCHORD (tab->monochord), tab->monochord_before);
+  tuning_app_window_mark_selected (tab);
+  tuning_app_window_update_sound (tab);      /* the cursor can have another frequency now */
+}
+
+/* Another total string length was entered, e.g. 650 (mm). */
+static void
+tuning_app_window_total_length_changed (GtkSpinButton *spin_button, TuningTab *tab)
+{
+  tuning_monochord_set_total_length (TUNING_MONOCHORD (tab->monochord), gtk_spin_button_get_value (spin_button));
+  tuning_app_window_mark_selected (tab);
+}
+
+static GtkWidget *
+tuning_app_window_create_monochord_page (TuningTab *tab)
+{
+  GtkWidget *settings = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);
+
+  tab->monochord = tuning_monochord_new ();
+  g_signal_connect (tab->monochord, "note-clicked", G_CALLBACK (tuning_app_window_note_clicked), tab);
+  g_signal_connect (tab->monochord, "cursor-moved", G_CALLBACK (tuning_app_window_cursor_moved), tab);
+
+  tuning_app_window_add_title (settings, "Places on the string:");
+  tuning_app_window_add_list (settings, transposition_texts,
+                              G_CALLBACK (tuning_app_window_monochord_places_changed), tab);
+
+  /* the unit is free, e.g. mm or cm */
+  GtkWidget *total_length_input = gtk_spin_button_new_with_range (0.01, 100000.0, 1.0);
+  gtk_spin_button_set_digits (GTK_SPIN_BUTTON (total_length_input), 2);
+  gtk_spin_button_set_value (GTK_SPIN_BUTTON (total_length_input), 1.0);
+  g_signal_connect (total_length_input, "value-changed", G_CALLBACK (tuning_app_window_total_length_changed), tab);
+  tuning_app_window_add_title (settings, "Total string length:");
+  gtk_box_append (GTK_BOX (settings), total_length_input);
+
+  tuning_app_window_add_hide_check (settings, "Hide upward string", TRUE,
+                                    G_CALLBACK (tuning_app_window_monochord_hide_toggled), tab);
+  tuning_app_window_add_hide_check (settings, "Hide downward string", FALSE,
+                                    G_CALLBACK (tuning_app_window_monochord_hide_toggled), tab);
+
+  tab->cursor_check = gtk_check_button_new_with_label ("Listen to the cursor");
+  gtk_check_button_set_active (GTK_CHECK_BUTTON (tab->cursor_check), TRUE);
+  g_signal_connect_swapped (tab->cursor_check, "toggled", G_CALLBACK (tuning_app_window_update_sound), tab);
+  gtk_box_append (GTK_BOX (settings), tab->cursor_check);
+
+  tab->monochord_message = tuning_app_window_add_show_checks (settings, TRUE,
+                                                              G_CALLBACK (tuning_app_window_monochord_check_toggled), tab);
+  return tuning_app_window_create_diagram_page (tab->monochord, settings);
 }
 
 
@@ -1043,7 +1622,11 @@ tuning_app_window_load_circle_colors (void)
     ".tuning-note-up { background-color: #cfe2f7; color: #10304f; }"
     ".tuning-note-up:hover { background-color: #aecdf0; }"
     ".tuning-note-down { background-color: #fbe3c8; color: #4f3010; }"
-    ".tuning-note-down:hover { background-color: #f5cb9b; }";
+    ".tuning-note-down:hover { background-color: #f5cb9b; }"
+    ".tuning-note-selected, .tuning-note-selected:hover { background-color: #1b7a3d; color: #ffffff; }"
+    ".tuning-cell { padding: 0px 4px; border-radius: 4px; }"
+    ".tuning-cell:hover { background-color: rgba(27, 122, 61, 0.2); }"
+    ".tuning-cell-selected, .tuning-cell-selected:hover { background-color: #1b7a3d; color: #ffffff; }";
 
 #if GTK_CHECK_VERSION (4, 12, 0)
   gtk_css_provider_load_from_string (provider, css);
@@ -1086,8 +1669,8 @@ tuning_app_window_update_generators (TuningTab *tab)
 }
 
 
-/* A value of the tab was changed: calculates the intervals again and updates the table and the
- * circles. Audio can be updated here as well. */
+/* A value of the tab was changed: calculates the intervals again and updates the table, the diagrams
+ * and the tones that are played now. */
 static void
 tuning_app_window_update_tuning (TuningTab *tab)
 {
@@ -1122,7 +1705,9 @@ tuning_app_window_update_tuning (TuningTab *tab)
   tab->has_error = FALSE;
   tuning_app_window_show_message (tab, "", FALSE);
   tuning_app_window_fill_table (tab->result, tab->tuning_object);
-  tuning_app_window_fill_circle (tab);
+  tuning_app_window_fill_diagrams (tab);
+  tuning_app_window_mark_selected (tab);
+  tuning_app_window_update_sound (tab);
 }
 
 
@@ -1349,19 +1934,28 @@ const gchar *column_titles[] = {
 gboolean is_grid = TUNING_IS_GRID_OBJECT (tuning_object);      /* a list of generators, a, v ... */
 guint n_titles = is_grid ? G_N_ELEMENTS (grid_column_titles) : G_N_ELEMENTS (column_titles);
 
+/* everything that belongs to this tab; the cells of the table need it for the sound */
+TuningTab *tab = g_new0 (TuningTab, 1);
+tab->tuning_object = g_object_ref (tuning_object);
+tab->result = g_object_ref (result);
+tab->selected = g_array_new (FALSE, FALSE, sizeof (guint));
+tab->cells = g_ptr_array_new ();
+
 for (guint column=0;column<n_titles;column++)
 {
   gchar *title = is_grid ? grid_column_title (tuning_object, column) : g_strdup (column_titles[column]);
   tuning_app_window_add_column (GTK_COLUMN_VIEW(tuning_object_data_string_column_view),
                                 title,
-                                column);
+                                column,
+                                tab);
   g_free (title);
 }
 
 
 tuning_app_window_fill_table (result, tuning_object);
 
-GtkSingleSelection *selection = gtk_single_selection_new (G_LIST_MODEL (result));   /* takes over "result" */
+/* the cells are selected by tuning_app_window_cell_released(), so the table itself selects no rows */
+GtkNoSelection *selection = gtk_no_selection_new (G_LIST_MODEL (result));   /* takes over "result" */
 gtk_column_view_set_model (
   GTK_COLUMN_VIEW(tuning_object_data_string_column_view),
   GTK_SELECTION_MODEL(selection)
@@ -1374,9 +1968,6 @@ gtk_column_view_set_show_column_separators (
 );
 
 /* the sliders and entry fields; the ranges can be changed here */
-TuningTab *tab = g_new0 (TuningTab, 1);
-tab->tuning_object = g_object_ref (tuning_object);
-tab->result = g_object_ref (result);
 tab->generators = g_ptr_array_new ();
 tab->step_lowers = g_ptr_array_new ();
 tab->step_uppers = g_ptr_array_new ();
@@ -1473,23 +2064,38 @@ gtk_box_append (GTK_BOX(gtk_box),grid_scrolled_window);
 
 gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW (scrolled_window), tuning_object_data_string_column_view);
 
-/* two pages: "Table" and "Circles"; the buttons above them change the page */
+/* three pages: "Table", "Circles / Bars" and "Monochord"; the buttons above them change the page */
 GtkWidget *pages = gtk_stack_new ();
 GtkWidget *pages_switcher = gtk_stack_switcher_new ();
 GtkWidget *pages_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 5);
 tuning_app_window_load_circle_colors ();
 gtk_stack_add_titled (GTK_STACK(pages), scrolled_window, "table", "Table");
 gtk_stack_add_titled (GTK_STACK(pages), tuning_app_window_create_circle_page (tab), "circles", "Circles / Bars");
+gtk_stack_add_titled (GTK_STACK(pages), tuning_app_window_create_monochord_page (tab), "monochord", "Monochord");
 gtk_stack_switcher_set_stack (GTK_STACK_SWITCHER(pages_switcher), GTK_STACK(pages));
-gtk_widget_set_halign (pages_switcher, GTK_ALIGN_CENTER);
-gtk_box_append (GTK_BOX(pages_box), pages_switcher);
+gtk_box_append (GTK_BOX(pages_box), tuning_app_window_create_sound_line (tab, pages_switcher));
 gtk_box_append (GTK_BOX(pages_box), pages);
 gtk_box_append (GTK_BOX(gtk_box), pages_box);
-tuning_app_window_fill_circle (tab);
+tuning_app_window_fill_diagrams (tab);
 
 
 gtk_box_append (GTK_BOX(gtk_main_box),gtk_box);
-gtk_box_append (GTK_BOX(gtk_main_box),tab->message);
+
+/* one line for the selected tones and the messages, so that the diagrams keep their space */
+GtkWidget *message_box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 20);
+gtk_widget_set_halign (message_box, GTK_ALIGN_CENTER);
+tab->sound_label = gtk_label_new ("");
+gtk_label_set_ellipsize (GTK_LABEL (tab->sound_label), PANGO_ELLIPSIZE_END);
+gtk_box_append (GTK_BOX(message_box), tab->sound_label);
+gtk_box_append (GTK_BOX(message_box), tab->message);
+gtk_box_append (GTK_BOX(gtk_main_box), message_box);
+
+/* the cursor is only heard on the page "Monochord", and only the visible tab is heard */
+g_signal_connect_swapped (tab->monochord, "map", G_CALLBACK (tuning_app_window_update_sound), tab);
+g_signal_connect_swapped (tab->monochord, "unmap", G_CALLBACK (tuning_app_window_update_sound), tab);
+g_signal_connect_swapped (tab->play_button, "map", G_CALLBACK (tuning_app_window_update_sound), tab);
+g_signal_connect_swapped (tab->play_button, "unmap", G_CALLBACK (tuning_app_window_update_sound), tab);
+tuning_app_window_update_sound (tab);
 
 button = gtk_button_new_with_label("Save Tuning");
 
